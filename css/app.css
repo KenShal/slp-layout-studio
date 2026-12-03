@@ -187,3 +187,134 @@ h3.sub { margin: 18px 0 8px; font-size: 13px }
 @media (max-width: 1100px) { main { grid-template-columns: 1fr 290px } aside.left { display: none } .seg button span { display: none } }
 @media (max-width: 720px) { main { grid-template-columns: 1fr; grid-template-rows: 1fr 42vh } aside.right { border-left: 0; border-top: 1px solid var(--line) } .hero { padding-top: 56px } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } }
+
+/* ---------- guided study ---------- */
+main, #guide { grid-row: 3; grid-column: 1 }
+body.guiding .toolbar { display: none }
+.seg.view { margin-left: 6px }
+#guide { background: var(--bg); min-height: 0; overflow: hidden; z-index: 2 }
+.gshell { display: grid; grid-template-columns: 264px 1fr; height: 100% }
+.grail { background: var(--panel); border-right: 1px solid var(--line); padding: 18px 14px 24px; overflow: auto }
+.gcrumbs { font-size: 13px; padding: 0 8px 14px; line-height: 1.7 }
+.gcrumbs button { border: 0; background: none; color: var(--acc); cursor: pointer; padding: 0; font: inherit }
+.gcrumbs span { color: var(--faint) }
+.gsteps { list-style: none; margin: 0; padding: 0 }
+.gsteps button { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: none; text-align: left; padding: 7px 8px; border-radius: 10px; cursor: pointer; color: var(--mut); font-weight: 500 }
+.gsteps button:hover { background: var(--bg); color: var(--ink) }
+.gsteps button.on { background: var(--acc2); color: var(--ink) }
+.gsteps .n { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11.5px; font-weight: 600; background: var(--bg); color: var(--mut); flex: none; font-variant-numeric: tabular-nums }
+.gsteps button.on .n { background: var(--acc); color: #fff }
+.gsteps button.done .n { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok) }
+.gsteps button.done.on .n { background: var(--ok); color: #fff }
+.gprog { height: 4px; border-radius: 2px; background: var(--bg); margin: 16px 8px 6px; overflow: hidden }
+.gprog i { display: block; height: 100%; background: var(--ok); border-radius: 2px; transition: width .4s cubic-bezier(.2,.8,.2,1) }
+.grail > small { padding: 0 8px; font-size: 12px }
+.glevels { margin-top: 22px; padding: 0 8px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start }
+.glevels button { border: 0; background: none; color: var(--acc); cursor: pointer; padding: 2px 0; font: inherit; text-align: left }
+.glevels small { color: var(--faint); margin-left: 4px }
+.eyebrow { display: block; font-size: 12px; font-weight: 600; color: var(--acc); text-transform: uppercase; letter-spacing: .07em }
+.gmain { overflow: auto; min-height: 0 }
+.gin { max-width: 1000px; margin: 0 auto; padding: 40px 36px 72px; animation: rise .3s cubic-bezier(.2,.8,.2,1) }
+.ghead h1 { font-size: clamp(30px, 4vw, 44px); letter-spacing: -.035em; line-height: 1.08; margin: 8px 0 10px }
+.lead { font-size: 19px; color: var(--mut); max-width: 720px; margin: 0; line-height: 1.45 }
+details.learn { margin-top: 16px; max-width: 760px }
+details.learn summary { cursor: pointer; color: var(--acc); font-weight: 500; list-style: none; display: inline-flex; align-items: center; gap: 6px }
+details.learn summary::-webkit-details-marker { display: none }
+details.learn summary::before { content: ""; width: 7px; height: 7px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(-45deg); transition: transform .2s }
+details.learn[open] summary::before { transform: rotate(45deg) }
+details.learn > div { margin-top: 10px; padding: 16px 20px; background: var(--panel); border-radius: var(--r); box-shadow: var(--shadow); line-height: 1.6 }
+details.learn p { margin: 0 0 10px } details.learn p:last-child { margin: 0 }
+.ex { color: var(--mut) }
+.gwork { margin-top: 8px }
+.gcard { background: var(--panel); border-radius: var(--r2); box-shadow: var(--shadow); padding: 22px 24px; margin-top: 18px }
+.gcard h3 { margin: 0 0 12px; font-size: 17px; letter-spacing: -.01em }
+.gcard > p:first-child { margin-top: 0 }
+.empty { color: var(--mut); margin: 4px 0 14px }
+.pqrst { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 4px 18px }
+.pq { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: var(--ink); color: var(--panel); font-size: 11px; margin-right: 4px }
+textarea { resize: vertical; line-height: 1.45 }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 14px }
+.kpis > div { background: var(--bg); border-radius: 14px; padding: 14px 16px }
+.kpis b { display: block; font-size: 22px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.kpis small { color: var(--mut) }
+.kpis .over b { color: var(--danger) } .kpis .tight b { color: #C77700 } .kpis .ok b { color: var(--ok) }
+.meter { height: 10px; border-radius: 5px; background: var(--bg); overflow: hidden }
+.meter i { display: block; height: 100%; border-radius: 5px; background: var(--ok); transition: width .5s cubic-bezier(.2,.8,.2,1) }
+.meter.tight i { background: #F5A623 } .meter.over i { background: var(--danger) }
+table.gt td { padding: 5px 6px } table.gt input, table.gt select { padding: 6px 9px }
+.nowrap { white-space: nowrap }
+.gadd { margin-top: 14px }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 12px }
+.chips .hint { margin-right: 4px }
+.chip { border: 1px solid var(--hair); background: var(--panel); border-radius: 980px; padding: 4px 11px; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px }
+button.chip:hover { border-color: var(--acc); color: var(--acc) }
+.chip.on { background: var(--acc2); border-color: transparent; color: var(--ink); cursor: default }
+.chip.on button { border: 0; background: none; cursor: pointer; color: var(--mut); font-size: 15px; line-height: 1; padding: 0 0 0 2px }
+.gimport { margin-top: 14px }
+.route { border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 10px }
+.route .qty { display: flex; align-items: center; gap: 6px; flex: 0 0 210px } .route .qty input { width: 90px } .route .qty span { color: var(--mut); font-size: 13px; white-space: nowrap }
+.seq { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px }
+.seq .arrow { color: var(--faint) }
+.seq select.addstep { width: auto; padding: 4px 28px 4px 10px; border-radius: 980px; font-size: 13px; color: var(--acc); border-style: dashed }
+table.ft td { font-variant-numeric: tabular-nums; min-width: 32px; font-size: 12px }
+.fbar { display: inline-block; height: 6px; border-radius: 3px; background: var(--acc); vertical-align: middle }
+.mix { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-bottom: 10px }
+.legend { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; font-size: 12.5px; font-weight: 600 }
+.legend > span { display: inline-flex; align-items: center; gap: 5px }
+svg.gdiag { width: 100%; height: auto; display: block; margin-top: 8px; color: var(--ink); touch-action: none; user-select: none }
+svg.gdiag .node { cursor: grab } svg.gdiag .node:active { cursor: grabbing }
+.gopts { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; margin-top: 18px }
+.gopt { background: var(--panel); border-radius: var(--r2); box-shadow: var(--shadow); overflow: hidden; display: flex; flex-direction: column; position: relative; border: 2px solid transparent }
+.gopt.cur { border-color: var(--acc) }
+.gopt .meta { padding: 12px 16px 14px; display: flex; flex-direction: column; gap: 2px } .gopt .meta span { color: var(--mut); font-size: 13px }
+.gopt > .btn, .gopt > .role { position: absolute; right: 12px; bottom: 14px }
+svg.mini { width: 100%; height: 190px; display: block; background: var(--canvas) }
+svg.mini.big { height: 420px; border-radius: 12px }
+table.cmp td, table.cmp th { text-align: center } table.cmp td:first-child, table.cmp th:first-child { text-align: left }
+table.cmp td.best { color: var(--ok); font-weight: 650 } table.cmp td.bad { color: var(--danger); font-weight: 650 }
+table.cmp select { width: auto; padding: 5px 26px 5px 10px }
+label.chk.big { font-size: 15px; margin: 4px 0; padding: 6px 0 }
+.gnav { display: flex; gap: 10px; margin-top: 30px; padding-top: 20px; border-top: 1px solid var(--line) }
+.gintro { max-width: 760px; margin: 0 auto; padding: 64px 32px 80px; text-align: center; overflow: auto; height: 100%; animation: rise .3s cubic-bezier(.2,.8,.2,1) }
+.gintro h1 { font-size: clamp(36px, 5vw, 56px); letter-spacing: -.035em; line-height: 1.04; margin: 10px 0 16px }
+.gintro h1 em { font-style: normal; background: linear-gradient(90deg, var(--acc), #7B61FF); -webkit-background-clip: text; background-clip: text; color: transparent }
+.gintro .lead { margin: 0 auto 30px }
+.gsteplist { list-style: none; padding: 0; margin: 0 auto 30px; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; text-align: left; max-width: 640px }
+.gsteplist li { background: var(--panel); border-radius: 12px; padding: 10px 14px; box-shadow: var(--shadow); display: flex; gap: 10px; align-items: center; font-weight: 500 }
+.gsteplist span { color: var(--acc); font-weight: 650; font-variant-numeric: tabular-nums; width: 18px }
+.gintro .chk { justify-content: center; margin-bottom: 18px }
+.hero .ctas { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-bottom: 28px }
+@media (max-width: 900px) {
+  .gshell { grid-template-columns: 1fr; grid-template-rows: auto 1fr }
+  .grail { border-right: 0; border-bottom: 1px solid var(--line); padding: 10px 12px }
+  .gsteps { display: flex; overflow-x: auto; gap: 4px } .gsteps button { white-space: nowrap }
+  .gprog, .grail > small, .glevels { display: none }
+  .gin { padding: 24px 18px 56px }
+}
+
+/* ---------- printed report ---------- */
+#report { display: none }
+@media print {
+  @page { margin: 14mm }
+  body > *:not(#report) { display: none !important }
+  html, body { height: auto; background: #fff; color: #111 }
+  #report { display: block; font-size: 10.5pt; color: #111 }
+  #report header { border-bottom: 2px solid #111; padding-bottom: 8px; margin-bottom: 14px }
+  #report .rp-brand { font-size: 9pt; text-transform: uppercase; letter-spacing: .08em; color: #0071E3; font-weight: 600 }
+  #report h1 { font-size: 20pt; margin: 4px 0; letter-spacing: -.02em }
+  #report h2 { font-size: 14pt; margin: 18px 0 8px; border-bottom: 1px solid #ccc; padding-bottom: 4px }
+  #report h3 { font-size: 11pt; margin: 14px 0 6px }
+  #report table { border-collapse: collapse; width: 100%; margin-bottom: 6px; page-break-inside: auto }
+  #report td, #report th { border: 1px solid #bbb; padding: 3px 6px; text-align: left; vertical-align: top }
+  #report th.l { width: 30%; background: #f4f4f6 }
+  #report table.mx { width: auto } #report table.mx td, #report table.mx th { text-align: center; min-width: 18px; font-size: 8.5pt }
+  #report table.mx th.l { text-align: left; width: auto; white-space: nowrap }
+  #report .rp-sec { page-break-inside: auto }
+  #report svg.rp-diag { width: 100%; max-height: 110mm; color: #111 }
+  #report svg.rp-plan { width: 100%; max-height: 120mm; border: 1px solid #ddd }
+  #report .rp-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
+  #report figure { margin: 0; break-inside: avoid; border: 1px solid #ddd; padding: 6px } #report figure.chosen { border: 2px solid #1F9D55 }
+  #report figcaption { font-size: 9pt; margin-top: 4px }
+  #report .rp-checks { list-style: none; padding: 0; columns: 2 }
+  #report .r-A, #report .r-E, #report .r-I, #report .r-O, #report .r-X { -webkit-print-color-adjust: exact; print-color-adjust: exact }
+}

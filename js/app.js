@@ -1,6 +1,7 @@
 // SLP Studio — plan factory layouts with Systematic Layout Planning. Projects, roles and live saving via Supabase.
 import { importXlsx } from './xlsx-import.js';
 import * as Sync from './sync.js';
+import { createGuide, cleanStudy } from './guide.js';
 
 // ---------- constants ----------
 const DEFAULT_CATS = [
@@ -68,7 +69,8 @@ function cleanLayout(l) {
   out.labels = (Array.isArray(l.labels) ? l.labels : []).slice(0, 5000).map(s => {
     const o = { id: cId(s.id), x: cNum(s.x), y: cNum(s.y), w: cNum(s.w, 1, 0.01), h: cNum(s.h, 1, 0.01), text: cStr(s.text, 300), dim: !!s.dim, bold: !!s.bold };
     if (s.fs !== undefined) o.fs = cNum(s.fs, 1, 0.05, 100); if (s.color) o.color = cColor(s.color, '#37474F'); return o; });
-  const ids = new Set(out.spaces.map(s => s.id)); out.rel = {};
+  const study = cleanStudy(l.study, { cStr, cNum, cId }); if (study) out.study = study;
+  const ids = new Set(out.spaces.map(s => s.id).concat(study ? study.acts.map(a => a.id) : [])); out.rel = {};
   if (l.rel && typeof l.rel === 'object') for (const k of Object.keys(l.rel).slice(0, 20000)) {
     const [a, b] = k.split('|'), r = l.rel[k] || {};
     if (ids.has(a) && ids.has(b) && /^[AEIOUX]$/.test(r.r)) out.rel[k] = { r: r.r, reason: cStr(r.reason, 200) };
@@ -490,7 +492,7 @@ function renderHeaderState() {
   document.body.classList.toggle('readonly', !canEdit());
   $('#catBtn').title = canAdmin() ? 'Manage categories and colours' : 'Only admins can change categories';
 }
-function renderAll() { renderTabs(); renderCatFilter(); if (!view[L().id]) fit(); else applyView(); renderObjects(); renderList(); renderProps(); updUndo(); renderHeaderState(); }
+function renderAll() { renderTabs(); renderCatFilter(); if (!view[L().id]) fit(); else applyView(); renderObjects(); renderList(); renderProps(); updUndo(); renderHeaderState(); if (Guide.isOpen()) Guide.render(); }
 
 // ---------- edit operations ----------
 function rotateSel() { if (!canEdit()) return; snapshot(); for (const { kind, o } of selected()) if (kind === 'space' && !o.locked) { const c = center(o); [o.w, o.h] = [o.h, o.w]; o.x = r2(c.x - o.w / 2); o.y = r2(c.y - o.h / 2); } persist(); renderAll(); }
@@ -668,6 +670,7 @@ function setMode(m) {
 // ---------- keyboard ----------
 document.addEventListener('keydown', e => {
   if (!P || $("#dlg").classList.contains("on")) return;
+  if (Guide.isOpen() && !((e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key) && !e.target.matches('input,textarea,select'))) return;
   if (e.target.matches('input,textarea,select') || $('#modal').classList.contains('on')) { if (e.key === 'Escape' && $('#modal').classList.contains('on')) closeModal(); return; }
   if (e.key === ' ') { spaceDown = true; e.preventDefault(); return; }
   const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
@@ -814,10 +817,12 @@ async function onFile(v) {
   }
   if (v === 'copy') {
     if (!canEdit()) return;
-    snapshot(); const n = JSON.parse(JSON.stringify(L())), map = {};
-    for (const arr of [n.spaces, n.lines, n.labels]) for (const o of arr) { const id = uid(); map[o.id] = id; o.id = id; }
-    const rel = {}; for (const k in n.rel) { const [a, b] = k.split('|'); rel[[map[a], map[b]].sort().join('|')] = n.rel[k]; }
-    n.rel = rel; n.id = uid(); n.name = L().name + ' – option ' + (P.layouts.length + 1);
+    snapshot(); const n = JSON.parse(JSON.stringify(L()));
+    if (n.study) n.study = { ...n.study, kind: 'option', fr: {} }; // keep box ids so the copy stays linked to the study
+    else { const map = {};
+      for (const arr of [n.spaces, n.lines, n.labels]) for (const o of arr) { const id = uid(); map[o.id] = id; o.id = id; }
+      const rel = {}; for (const k in n.rel) { const [a, b] = k.split('|'); rel[[map[a], map[b]].sort().join('|')] = n.rel[k]; }
+      n.rel = rel; } n.id = uid(); n.name = L().name + ' – option ' + (P.layouts.length + 1);
     P.layouts.push(n); P.active = P.layouts.length - 1; sel.clear(); persist(); renderAll(); toast('Copied as a new option'); return;
   }
   if (v === 'delLayout') {
@@ -931,7 +936,7 @@ const ICON_PLANT = `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" s
 const ago = iso => { if (!iso) return ''; const s = (Date.now() - new Date(iso)) / 1000; return s < 90 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : new Date(iso).toLocaleDateString(); };
 let signStep = { email: '', sent: false, pw: false };
 async function showHome() {
-  closeModal(); setMode('select');
+  closeModal(); setMode('select'); Guide.close(); Guide.reset();
   if (isCloud()) Sync.closeProject();
   WS = null; P = null;
   $('#app').hidden = true; $('#home').hidden = false; document.title = 'SLP Studio — plan a better factory layout';
@@ -943,23 +948,26 @@ async function showHome() {
     body.innerHTML = `<section class="hero">
         <h1>Plan a better factory.<br><em>One step at a time.</em></h1>
         <p>Draw your plant to scale, rate how departments relate, and see material flow improve — using Systematic Layout Planning, the method industrial engineers trust.</p>
+        <div class="ctas"><button class="btn pri lg" id="hLearn">Start the free SLP course</button></div>
         ${Sync.enabled ? `<div class="signin" id="signin"></div>` : ''}
-        <div class="sandbox"><button class="btn ${Sync.enabled ? 'ghost' : 'pri lg'}" id="hTry">${hasSandbox ? 'Continue in this browser' : 'Try it without an account'} →</button></div>
+        <div class="sandbox"><button class="btn ghost" id="hTry">${hasSandbox ? 'Continue in this browser' : 'Try it without an account'} →</button></div>
       </section>
       <div class="features">
-        <div class="feature"><span class="num">01</span><b>Draw to scale</b><p>Boxes show their size as you draw. Rulers, snapping and a resizable site keep every metre honest.</p></div>
+        <div class="feature"><span class="num">01</span><b>Learn step by step</b><p>Ten guided steps, from what you make to a printed recommendation. Plan the site, then plan inside each area.</p></div>
         <div class="feature"><span class="num">02</span><b>Rate relationships</b><p>Mark which areas must be close — A, E, I, O, U or X — exactly as Muther's SLP method teaches.</p></div>
-        <div class="feature"><span class="num">03</span><b>Score the flow</b><p>Every move updates a flow score, so you can compare layout options with numbers, not opinions.</p></div>
+        <div class="feature"><span class="num">03</span><b>Generate &amp; score options</b><p>Get block layouts in seconds and compare them on material handling, closeness and weighted factors.</p></div>
         <div class="feature"><span class="num">04</span><b>Plan together</b><p>Private projects with owners, admins, editors and viewers. Changes appear for everyone live.</p></div>
       </div>
       <p class="foot">Your projects are private to the people you invite.</p>`;
     $('#hTry').onclick = openLocal;
+    $('#hLearn').onclick = startCourse;
     if (Sync.enabled) renderSignIn();
     return;
   }
-  body.innerHTML = `<div class="sechead"><h2>Your projects</h2><span class="sp"></span></div><div class="projects" id="plist"><div class="hint">Loading…</div></div>
+  body.innerHTML = `<div class="sechead"><h2>Your projects</h2><span class="sp"></span><button class="btn" id="hLearn">Learn SLP with the demo plant</button></div><div class="projects" id="plist"><div class="hint">Loading…</div></div>
     <div class="sandbox">${hasSandbox ? '<button class="btn ghost" id="hTry">Open the sandbox saved in this browser →</button>' : ''}</div>`;
   if ($('#hTry')) $('#hTry').onclick = openLocal;
+  $('#hLearn').onclick = startCourse;
   const list = await Sync.listProjects();
   if (!$('#plist')) return;
   $('#plist').innerHTML = `<button class="pcard new" id="pNew">＋ New project</button>` + list.map(p =>
@@ -1018,7 +1026,7 @@ function renderSignIn() {
 }
 
 // ---------- opening projects ----------
-function resetEditorState() { sel.clear(); hist.length = 0; fut.length = 0; for (const k in view) delete view[k]; showRel = false; mode = 'select'; }
+function resetEditorState() { Guide.reset(); sel.clear(); hist.length = 0; fut.length = 0; for (const k in view) delete view[k]; showRel = false; mode = 'select'; }
 function enterEditor(project) {
   resetEditorState();
   const pref = lsGet(prefKey()) || {};
@@ -1044,22 +1052,32 @@ async function openCloud(id) {
   if ((fresh && canEdit()) || (!r.project.categories && canAdmin())) persist(); // save the starter layout / default categories
   return true;
 }
+async function startCourse() { // the demo plant in this browser, opened on the guide
+  WS = { kind: 'local', name: 'Sandbox' };
+  const demo = normalize(await demoProject()), sb = lsGet(STORE), isDemo = l => l.study && l.study.sid === 'demostudy';
+  const n = sb ? normalize(sb) : demo;
+  if (sb && !n.layouts.some(isDemo)) n.layouts.push(...demo.layouts.filter(isDemo));
+  enterEditor(n);
+  const i = P.layouts.findIndex(isDemo); if (i >= 0) P.active = i;
+  renderAll(); persist(); Guide.open();
+}
 async function demoProject() {
   try { const r = await fetch('data/demo-factory.json'); if (r.ok) return await r.json(); } catch (e) { }
   return { layouts: [newLayout('Layout 1', 100, 60)] };
 }
 async function newProjectFlow() {
   const hasSandbox = !!lsGet(STORE);
-  const starts = ['Empty site', 'Demo factory (learn by example)', 'Excel layout file (.xlsx)'].concat(hasSandbox ? ['My sandbox in this browser'] : []);
+  const starts = ['Guided study (step by step)', 'Empty site', 'Demo factory (learn by example)', 'Excel layout file (.xlsx)'].concat(hasSandbox ? ['My sandbox in this browser'] : []);
   const r = await dialog('New project', [{ label: 'Project name', value: '', max: 80 }, { label: 'Start with', type: 'select', options: starts, value: starts[0] }], 'Create');
   if (!r) return; const name = cStr(r[0], 80).trim(); if (!name) return toast('Give the project a name');
   let content = null;
-  if (r[1] === starts[0]) {
+  if (r[1] === starts[0] || r[1] === starts[1]) {
     const d = await dialog('Site size', [{ label: 'Width (m)', value: '100', type: 'number' }, { label: 'Depth (m)', value: '60', type: 'number' }], 'Create project');
     if (!d) return; const w = Math.min(5000, parseFloat(d[0])), h = Math.min(5000, parseFloat(d[1])); if (!(w > 0 && h > 0)) return toast('Width and depth must be above 0');
-    content = { layouts: [newLayout('Layout 1', w, h)] };
-  } else if (r[1] === starts[1]) content = await demoProject();
-  else if (r[1] === starts[3]) content = normalize(lsGet(STORE));
+    content = { layouts: [newLayout(r[1] === starts[0] ? 'Study' : 'Layout 1', w, h)] };
+    if (r[1] === starts[0]) content.layouts[0].study = cleanStudy({ sid: uid() }, { cStr, cNum, cId });
+  } else if (r[1] === starts[2]) content = await demoProject();
+  else if (r[1] === starts[4]) content = normalize(lsGet(STORE));
   else {
     const sheets = await new Promise(res => { pendingNew = res; $('#xlsxIn').click(); setTimeout(() => window.addEventListener('focus', () => setTimeout(() => { if (pendingNew === res) { pendingNew = null; res(null); } }, 800), { once: true }), 0); });
     if (!sheets) return;
@@ -1071,7 +1089,20 @@ async function newProjectFlow() {
   snapshot(); const n = normalize(content);
   P.layouts = n.layouts.map(l => ({ ...l, id: uid() })); if (content.categories) P.categories = n.categories; P.active = 0;
   hist.length = 0; renderAll(); persist(); toast('Project created');
+  if (r[1] === starts[0] || r[1] === starts[2]) Guide.open();
 }
+
+// ---------- guided study ----------
+const Guide = createGuide({
+  P: () => P, L, canEdit, snapshot, persist, renderAll, toast, dialog, sure, esc, fmt, r2, uid, REL, guessCat,
+  catColor: n => catOf(n)?.color, catNames: () => P.categories.map(c => c.name),
+  setActive: i => { if (i < 0) return; P.active = i; sel.clear(); renderAll(); persist(); },
+  showDrawing: flow => { Guide.close(); if (flow) showRel = true; renderAll(); },
+  projectName: () => WS?.kind === 'cloud' ? WS.name : 'Sandbox',
+  newStudy: () => cleanStudy({ sid: uid(), kind: 'base' }, { cStr, cNum, cId }),
+});
+$('#vGuide').onclick = () => Guide.open();
+$('#vDraw').onclick = () => { Guide.close(); renderAll(); };
 
 // ---------- start ----------
 $('#homeBtn').onclick = showHome; $('#projBtn').onclick = showHome;

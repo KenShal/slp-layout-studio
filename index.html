@@ -29,6 +29,7 @@
   <button class="projname" id="projBtn" title="Switch project"><span id="projName">Project</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg></button>
   <div class="tabs" id="tabs" role="tablist"></div>
   <button class="icon" id="addLayout" title="New layout tab"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
+  <div class="seg view" id="viewSeg" role="group" aria-label="View"><button id="vGuide" title="Step-by-step SLP study">Guide</button><button id="vDraw" class="on">Drawing</button></div>
   <span class="sp"></span>
   <div id="auth" class="grp"></div>
 </header>
@@ -117,11 +118,13 @@
   </div>
   <aside class="right"><div class="scroll" id="props"></div></aside>
 </main>
+<div id="guide" hidden></div>
 </div>
 
 <div id="modal" role="dialog" aria-modal="true"><div class="box"><div class="hd"><b id="mTitle"></b><span class="sp"></span><button class="btn ghost" id="mClose">Done</button></div><div class="bd" id="mBody"></div></div></div>
 <div id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgTitle"><div class="box"><b id="dlgTitle"></b><div id="dlgBody"></div><div class="row end"><button class="btn" id="dlgCancel">Cancel</button><button class="btn pri" id="dlgOk">OK</button></div></div></div>
 <div class="toast" id="toast" role="status"></div>
+<div id="report" aria-hidden="true"></div>
 <script src="js/vendor/jszip.min.js"></script>
 <script src="js/vendor/supabase.js"></script>
 <script type="module" src="js/app.js"></script>

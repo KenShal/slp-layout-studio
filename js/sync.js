@@ -13,7 +13,7 @@ export const projectId = () => pid;
 export const email = () => user?.email?.toLowerCase() || null;
 export const status = () => ({ enabled, user: email(), role: myRole, online, saving, project: pid });
 const note = () => hooks.onStatus && hooks.onStatus();
-const layoutData = l => ({ w: l.w, h: l.h, snap: l.snap, spaces: l.spaces, lines: l.lines, labels: l.labels, rel: l.rel });
+const layoutData = l => ({ w: l.w, h: l.h, snap: l.snap, spaces: l.spaces, lines: l.lines, labels: l.labels, rel: l.rel, ...(l.study ? { study: l.study } : {}) });
 const msg = e => e ? (e.message || String(e)) : null;
 
 export async function init(h) {
