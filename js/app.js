@@ -1,8 +1,8 @@
 // SLP Studio — plan factory layouts with Systematic Layout Planning. Projects, roles and live saving via Supabase.
-import { importXlsx } from './xlsx-import.js';
-import * as Sync from './sync.js';
-import { createGuide, cleanStudy } from './guide.js';
-import { mountStory } from './story.js';
+import { importXlsx } from './xlsx-import.js?v=8';
+import * as Sync from './sync.js?v=8';
+import { createGuide, cleanStudy } from './guide.js?v=8';
+import { mountStory } from './story.js?v=8';
 
 // ---------- constants ----------
 const DEFAULT_CATS = [
