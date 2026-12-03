@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://evyuxvpbbkxycsygyktj.supabase.co wss://evyuxvpbbkxycsygyktj.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
-<title>SLP Studio — plan a better factory layout</title>
-<meta name="description" content="Plan and improve factory layouts with Systematic Layout Planning. Draw your plant, rate relationships, score material flow, and share with your team.">
+<title>SLP Studio — plan any space, free</title>
+<meta name="description" content="Free, guided space planning for factories, warehouses, restaurants, shops, offices and clinics. Draw to scale, rate relationships, generate layouts, compare them and see them in 3D.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231D1D1F'/%3E%3Crect x='7' y='7' width='8' height='8' rx='1.5' fill='%23fff'/%3E%3Crect x='17' y='7' width='8' height='18' rx='1.5' fill='%230A84FF'/%3E%3Crect x='7' y='17' width='8' height='8' rx='1.5' fill='%23fff' opacity='.6'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/app.css?v=8">
+<link rel="stylesheet" href="css/app.css?v=10">
 </head>
 <body>
 
@@ -29,7 +29,7 @@
   <button class="projname" id="projBtn" title="Switch project"><span id="projName">Project</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg></button>
   <div class="tabs" id="tabs" role="tablist"></div>
   <button class="icon" id="addLayout" title="New layout tab"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
-  <div class="seg view" id="viewSeg" role="group" aria-label="View"><button id="vGuide" title="Step-by-step SLP study">Guide</button><button id="vDraw" class="on">Drawing</button></div>
+  <div class="seg view" id="viewSeg" role="group" aria-label="View"><button id="vGuide" title="Step-by-step SLP study">Guide</button><button id="vDraw" class="on">Drawing</button><button id="v3d" title="See the layout in 3D">3D</button></div>
   <span class="sp"></span>
   <div id="auth" class="grp"></div>
 </header>
@@ -52,6 +52,7 @@
   </div>
   <span class="sp"></span>
   <div class="grp">
+    <select id="floorSel" class="btn ghost sel" title="Which floor to edit" aria-label="Floor"><option value="all">All floors</option><option value="0">Ground floor</option><option value="1">Floor 1</option><option value="2">Floor 2</option><option value="3">Floor 3</option></select>
     <select id="colorMode" class="btn ghost sel" title="How boxes are coloured" aria-label="Box colours">
       <option value="original">Original colours</option>
       <option value="category">Colour by category</option>
@@ -119,6 +120,7 @@
   <aside class="right"><div class="scroll" id="props"></div></aside>
 </main>
 <div id="guide" hidden></div>
+<div id="view3d" hidden></div>
 </div>
 
 <div id="modal" role="dialog" aria-modal="true"><div class="box"><div class="hd"><b id="mTitle"></b><span class="sp"></span><button class="btn ghost" id="mClose">Done</button></div><div class="bd" id="mBody"></div></div></div>
@@ -127,6 +129,6 @@
 <div id="report" aria-hidden="true"></div>
 <script src="js/vendor/jszip.min.js"></script>
 <script src="js/vendor/supabase.js"></script>
-<script type="module" src="js/app.js?v=8"></script>
+<script type="module" src="js/app.js?v=10"></script>
 </body>
 </html>

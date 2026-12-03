@@ -1,8 +1,10 @@
 // SLP Studio — plan factory layouts with Systematic Layout Planning. Projects, roles and live saving via Supabase.
-import { importXlsx } from './xlsx-import.js?v=8';
-import * as Sync from './sync.js?v=8';
-import { createGuide, cleanStudy } from './guide.js?v=8';
-import { mountStory } from './story.js?v=8';
+import { importXlsx } from './xlsx-import.js?v=10';
+import * as Sync from './sync.js?v=10';
+import { createGuide, cleanStudy } from './guide.js?v=10';
+import { mountStory } from './story.js?v=10';
+import { createView3D } from './view3d.js?v=10';
+import { TYPES, typeOf } from './types.js?v=10';
 
 // ---------- constants ----------
 const DEFAULT_CATS = [
@@ -63,7 +65,8 @@ function cleanLayout(l) {
   const out = { id: cId(l.id), name: cStr(l.name || 'Layout', 80) || 'Layout', w: cNum(l.w, 100, 1, 5000), h: cNum(l.h, 60, 1, 5000), snap: cNum(l.snap, 0.5, 0, 50) };
   out.spaces = (Array.isArray(l.spaces) ? l.spaces : []).slice(0, 5000).map(s => ({
     id: cId(s.id), name: cStr(s.name, 120), x: cNum(s.x), y: cNum(s.y), w: cNum(s.w, 1, 0.01), h: cNum(s.h, 1, 0.01),
-    fill: cColor(s.fill, '#FFFFFF'), cat: cStr(s.cat || 'Other', 60), slp: !!s.slp, locked: !!s.locked, note: cStr(s.note, 1000) }));
+    fill: cColor(s.fill, '#FFFFFF'), cat: cStr(s.cat || 'Other', 60), slp: !!s.slp, locked: !!s.locked, note: cStr(s.note, 1000),
+    ...(s.fl ? { fl: Math.round(cNum(s.fl, 0, 0, 9)) } : {}), ...(s.z !== undefined && s.z !== null && s.z !== '' ? { z: cNum(s.z, 3, 0, 200) } : {}) }));
   out.lines = (Array.isArray(l.lines) ? l.lines : []).slice(0, 5000).map(s => ({
     id: cId(s.id), x1: cNum(s.x1), y1: cNum(s.y1), x2: cNum(s.x2), y2: cNum(s.y2), color: cColor(s.color, '#333333'),
     width: cNum(s.width, 1.2, 0.2, 10), arrowEnd: s.arrowEnd === undefined ? !!s.arrow : !!s.arrowEnd, arrowStart: !!s.arrowStart }));
@@ -102,6 +105,7 @@ const spaceColor = s => (P.colorMode === 'category' && s.name && catOf(s.cat)) ?
 const view = {};
 let sel = new Set();
 const layer = { grid: true, names: true, sizes: true, labels: true, dims: true, lines: true };
+let curFloor = 'all';
 let showRel = false, mode = 'select', drag = null, spaceDown = false, focusName = false;
 const hist = [], fut = [];
 let saveT;
@@ -247,8 +251,8 @@ function renderObjects() {
   // spaces (largest first so small ones sit on top)
   const g = $('#gSpaces'); g.innerHTML = '';
   for (const s of [...l.spaces].sort((a, b) => b.w * b.h - a.w * a.h)) {
-    const col = spaceColor(s);
-    const gg = el('g', { 'data-id': s.id, transform: `translate(${s.x},${s.y})`, class: 'obj' + (s.locked ? ' locked' : '') }, g);
+    const col = spaceColor(s), other = curFloor !== 'all' && (s.fl || 0) !== +curFloor;
+    const gg = el('g', { 'data-id': other ? null : s.id, transform: `translate(${s.x},${s.y})`, class: other ? 'ghost' : 'obj' + (s.locked ? ' locked' : '') }, g);
     el('rect', { width: s.w, height: s.h, fill: col, 'fill-opacity': 0.94, stroke: '#4A5163', 'stroke-width': 1 / v.k }, gg);
     const lines = [];
     if (layer.names && s.name) {
@@ -350,7 +354,7 @@ function renderTabs() {
 }
 function renderList() {
   const q = $('#search').value.toLowerCase(), cf = $('#catFilter').value, named = $('#namedOnly').checked, so = $('#sortSel').value;
-  let arr = L().spaces.filter(s => (!named || s.name) && (!cf || s.cat === cf) && (!q || (s.name || '').toLowerCase().includes(q)));
+  let arr = L().spaces.filter(s => (curFloor === 'all' || (s.fl || 0) === +curFloor) && (!named || s.name) && (!cf || s.cat === cf) && (!q || (s.name || '').toLowerCase().includes(q)));
   arr.sort(so === 'area' ? (a, b) => b.w * b.h - a.w * a.h : (a, b) => (a.name || '~').localeCompare(b.name || '~', undefined, { numeric: true }));
   $('#list').innerHTML = arr.map(s => `<div class="it ${sel.has(s.id) ? 'sel' : ''}" data-id="${s.id}"><span class="sw" style="background:${spaceColor(s)}"></span><span class="nm">${esc(s.name) || '<i class=muted>unnamed</i>'}<small>${fmt(s.w)} × ${fmt(s.h)} m</small></span><span class="ar">${Math.round(s.w * s.h).toLocaleString()} m²</span></div>`).join('')
     || '<div class="hint" style="padding:12px">No spaces match.</div>';
@@ -381,6 +385,7 @@ function renderProps() {
       ${P.colorMode === 'category' && s.name ? '<div class="hint" style="margin:-4px 0 8px">Shown in its category colour. Switch <b>Colours</b> to <i>Original</i> to see its own colour.</div>' : ''}
       <div class="row">${field('X from left (m)', `<input type="number" step="0.5" id="pX" value="${r2(s.x)}" ${ro}>`)}${field('Y from top (m)', `<input type="number" step="0.5" id="pY" value="${r2(s.y)}" ${ro}>`)}</div>
       <div class="row">${field('Width (m)', `<input type="number" step="0.5" min="0.1" id="pW" value="${r2(s.w)}" ${ro}>`)}${field('Depth (m)', `<input type="number" step="0.5" min="0.1" id="pH" value="${r2(s.h)}" ${ro}>`)}</div>
+      <div class="row">${field('Floor', `<select id="pFl" ${ro}>${[0, 1, 2, 3, 4, 5].map(f => `<option value="${f}" ${(s.fl || 0) === f ? 'selected' : ''}>${f ? 'Floor ' + f : 'Ground'}</option>`).join('')}</select>`)}${field('Height in 3D (m)', `<input type="number" step="0.5" min="0" id="pZ" value="${s.z ?? ''}" placeholder="auto" ${ro}>`)}</div>
       ${field('Area m² (edit to scale, keeping proportions)', `<input type="number" step="1" id="pA" value="${r2(s.w * s.h)}" ${ro}>`)}
       ${field('Notes / requirements', `<textarea id="pNote" rows="2" ${ro}>${esc(s.note)}</textarea>`)}
       <label class="chk"><input type="checkbox" id="pSlp" ${s.slp ? 'checked' : ''} ${ro}> Include in relationship chart</label>
@@ -448,6 +453,8 @@ function wireProps(items) {
     on('pW', 'change', e => num(e, v => s.w = v, 0.05)); on('pH', 'change', e => num(e, v => s.h = v, 0.05));
     on('pA', 'change', e => num(e, a => { const f = Math.sqrt(a / (s.w * s.h)); s.w = r2(s.w * f); s.h = r2(s.h * f); }, 0.01));
     on('pNote', 'change', e => upd(() => s.note = e.target.value, false));
+    on('pFl', 'change', e => upd(() => { const f = +e.target.value; if (f) s.fl = f; else delete s.fl; }));
+    on('pZ', 'change', e => upd(() => { const v = parseFloat(e.target.value); if (v >= 0) s.z = Math.min(200, v); else delete s.z; }, false));
     on('pSlp', 'change', e => upd(() => s.slp = e.target.checked, false));
     on('pLock', 'change', e => upd(() => s.locked = e.target.checked));
     on('pRot', 'click', rotateSel); on('pDup', 'click', dupSel); on('pDel', 'click', delSel);
@@ -493,7 +500,7 @@ function renderHeaderState() {
   document.body.classList.toggle('readonly', !canEdit());
   $('#catBtn').title = canAdmin() ? 'Manage categories and colours' : 'Only admins can change categories';
 }
-function renderAll() { renderTabs(); renderCatFilter(); if (!view[L().id]) fit(); else applyView(); renderObjects(); renderList(); renderProps(); updUndo(); renderHeaderState(); if (Guide.isOpen()) Guide.render(); }
+function renderAll() { renderTabs(); renderCatFilter(); if (!view[L().id]) fit(); else applyView(); renderObjects(); renderList(); renderProps(); updUndo(); renderHeaderState(); if (Guide.isOpen()) Guide.render(); if (View3D.isOpen()) View3D.render(); }
 
 // ---------- edit operations ----------
 function rotateSel() { if (!canEdit()) return; snapshot(); for (const { kind, o } of selected()) if (kind === 'space' && !o.locked) { const c = center(o); [o.w, o.h] = [o.h, o.w]; o.x = r2(c.x - o.w / 2); o.y = r2(c.y - o.h / 2); } persist(); renderAll(); }
@@ -645,7 +652,7 @@ svg.addEventListener('pointerup', () => {
     const x0 = Math.min(d.x0, d.x1), y0 = Math.min(d.y0, d.y1), w = Math.abs(d.x1 - d.x0), h = Math.abs(d.y1 - d.y0);
     setMode('select'); if (w < 0.25 || h < 0.25) { drawSel(); return; }
     snapshot();
-    const s = { id: uid(), name: '', x: r2(x0), y: r2(y0), w: r2(w), h: r2(h), cat: 'Other', fill: catOf('Other')?.color || '#B0BEC5', slp: true, locked: false, note: '' };
+    const s = { id: uid(), name: '', x: r2(x0), y: r2(y0), w: r2(w), h: r2(h), cat: 'Other', fill: catOf('Other')?.color || '#B0BEC5', slp: true, locked: false, note: '', ...(curFloor !== 'all' && +curFloor ? { fl: +curFloor } : {}) };
     L().spaces.push(s); persist(); renderAll(); selectOne(s.id, true);
     toast('Type a name for the box, then press Enter');
   }
@@ -935,39 +942,39 @@ async function openMembers() {
 // ---------- start screen ----------
 const ICON_PLANT = `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--acc)"><rect x="6" y="14" width="52" height="38" rx="3"/><rect x="11" y="19" width="14" height="12" rx="1.5" fill="currentColor" fill-opacity=".18"/><rect x="29" y="19" width="24" height="12" rx="1.5"/><rect x="11" y="35" width="24" height="12" rx="1.5"/><rect x="39" y="35" width="14" height="12" rx="1.5" fill="currentColor" fill-opacity=".18"/><path d="M25 25h4M35 41h4"/></svg>`;
 const ago = iso => { if (!iso) return ''; const s = (Date.now() - new Date(iso)) / 1000; return s < 90 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : new Date(iso).toLocaleDateString(); };
-const STORY_HTML = '<div class="story-head" id="storyHead"><span class="eyebrow">How SLP works</span><h2>Watch a factory plan itself.</h2></div><section class="story" id="story"></section>';
+const STORY_HTML = '<div class="story-head" id="storyHead"><span class="eyebrow">How SLP works</span><h2>Watch a space plan itself.</h2></div><section class="story" id="story"></section>';
 let signStep = { email: '', sent: false, pw: false };
 async function showHome() {
-  closeModal(); setMode('select'); Guide.close(); Guide.reset();
+  closeModal(); setMode('select'); Guide.close(); Guide.reset(); View3D.close();
   if (isCloud()) Sync.closeProject();
   WS = null; P = null;
-  $('#app').hidden = true; $('#home').hidden = false; document.title = 'SLP Studio — plan a better factory layout';
+  $('#app').hidden = true; $('#home').hidden = false; document.title = 'SLP Studio — plan any space, free';
   const st = Sync.status(), nav = $('#homeAuth'), body = $('#homeBody');
   nav.innerHTML = st.user ? `<span class="muted" style="font-size:13px">${esc(st.user)}</span><button class="btn sm" id="hOut">Sign out</button>` : '';
   if ($('#hOut')) $('#hOut').onclick = async () => { await Sync.signOut(); showHome(); };
   const hasSandbox = !!lsGet(STORE);
   if (!st.user) {
-    body.innerHTML = `<section class="hero">
-        <h1>Plan a better factory.<br><em>One step at a time.</em></h1>
-        <p>Draw your plant to scale, rate how departments relate, and see material flow improve — using Systematic Layout Planning, the method industrial engineers trust.</p>
-        <div class="ctas"><button class="btn pri lg" id="hLearn">Start the free SLP course</button></div>
-        ${Sync.enabled ? `<div class="signin" id="signin"></div>` : ''}
-        <div class="sandbox"><button class="btn ghost" id="hTry">${hasSandbox ? 'Continue in this browser' : 'Try it without an account'} →</button></div>
-        <button class="cue" id="hCue">See how it works</button>
-      </section>
-      ${STORY_HTML}
+    nav.innerHTML = `<button class="btn ghost sm" id="hTry2">${hasSandbox ? 'Continue in this browser' : 'Try without an account'}</button>${Sync.enabled ? '<button class="btn pri sm" id="hLogin">Log in</button>' : ''}`;
+    body.innerHTML = `<section class="story first" id="story"></section>
       <div class="features">
-        <div class="feature"><span class="num">01</span><b>Learn step by step</b><p>Ten guided steps, from what you make to a printed recommendation. Plan the site, then plan inside each area.</p></div>
-        <div class="feature"><span class="num">02</span><b>Rate relationships</b><p>Mark which areas must be close — A, E, I, O, U or X — exactly as Muther's SLP method teaches.</p></div>
-        <div class="feature"><span class="num">03</span><b>Generate &amp; score options</b><p>Get block layouts in seconds and compare them on material handling, closeness and weighted factors.</p></div>
-        <div class="feature"><span class="num">04</span><b>Plan together</b><p>Private projects with owners, admins, editors and viewers. Changes appear for everyone live.</p></div>
+        <div class="feature"><span class="num">01</span><b>Learn step by step</b><p>Ten guided steps, from what you plan to a printed recommendation. Plan the whole site, then plan inside each area.</p></div>
+        <div class="feature"><span class="num">02</span><b>Any space, any business</b><p>Factories, warehouses, restaurants, shops, offices and clinics — with typical areas filled in for you.</p></div>
+        <div class="feature"><span class="num">03</span><b>Generate, score, see it in 3D</b><p>Get block layouts in seconds, compare them on travel and closeness, then walk around them in 3D with live flow.</p></div>
+        <div class="feature"><span class="num">04</span><b>Plan together, free</b><p>Private projects with owners, admins, editors and viewers. Changes appear for everyone live.</p></div>
       </div>
-      <p class="foot">Your projects are private to the people you invite.</p>`;
-    $('#hTry').onclick = openLocal;
-    $('#hLearn').onclick = startCourse;
-    $('#hCue').onclick = () => $('#storyHead').scrollIntoView({ behavior: 'smooth' });
-    mountStory($('#story'), { onStart: startCourse });
-    if (Sync.enabled) renderSignIn();
+      <p class="foot">Free. Your projects are private to the people you invite.</p>
+      ${Sync.enabled ? '<div class="sheet-bg" id="signSheet" hidden><div class="sheet" role="dialog" aria-modal="true" aria-label="Log in"><button class="x" id="signX" aria-label="Close">×</button><div class="signin" id="signin"></div></div></div>' : ''}`;
+    const intro = `<span class="eyebrow">Free · in your browser · no install</span><h1>Plan any space.<br><em>One step at a time.</em></h1><p>Factories, kitchens, shops, offices, clinics — lay out your space so people and products travel less. Scroll to watch it plan itself.</p><div class="ctas"><button class="btn pri lg" data-start>Start planning — free</button></div>`;
+    mountStory($('#story'), { onStart: startCourse, intro });
+    $('#hTry2').onclick = openLocal;
+    if (Sync.enabled) {
+      const sheet = $('#signSheet');
+      const close = () => { sheet.hidden = true; document.removeEventListener('keydown', onKey); };
+      const onKey = e => { if (e.key === 'Escape') close(); };
+      $('#hLogin').onclick = () => { sheet.hidden = false; renderSignIn(); document.addEventListener('keydown', onKey); };
+      $('#signX').onclick = close; sheet.onclick = e => { if (e.target === sheet) close(); };
+      if (signStep.sent || signStep.pw) $('#hLogin').click();
+    }
     return;
   }
   body.innerHTML = `<div class="sechead"><h2>Your projects</h2><span class="sp"></span><button class="btn" id="hLearn">Learn SLP with the demo plant</button></div><div class="projects" id="plist"><div class="hint">Loading…</div></div>
@@ -1033,14 +1040,14 @@ function renderSignIn() {
 }
 
 // ---------- opening projects ----------
-function resetEditorState() { Guide.reset(); sel.clear(); hist.length = 0; fut.length = 0; for (const k in view) delete view[k]; showRel = false; mode = 'select'; }
+function resetEditorState() { Guide.reset(); curFloor = 'all'; $('#floorSel').value = 'all'; sel.clear(); hist.length = 0; fut.length = 0; for (const k in view) delete view[k]; showRel = false; mode = 'select'; }
 function enterEditor(project) {
   resetEditorState();
   const pref = lsGet(prefKey()) || {};
   P = normalize({ ...project, colorMode: pref.colorMode || project.colorMode, active: pref.active ?? project.active });
   $('#home').hidden = true; $('#app').hidden = false;
   document.title = (WS.kind === 'cloud' ? WS.name : 'Sandbox') + ' — SLP Studio';
-  renderAll(); renderAuth();
+  setView('draw'); renderAuth();
 }
 async function openLocal() {
   WS = { kind: 'local', name: 'Sandbox' };
@@ -1066,7 +1073,7 @@ async function startCourse() { // the demo plant in this browser, opened on the 
   if (sb && !n.layouts.some(isDemo)) n.layouts.push(...demo.layouts.filter(isDemo));
   enterEditor(n);
   const i = P.layouts.findIndex(isDemo); if (i >= 0) P.active = i;
-  renderAll(); persist(); Guide.open();
+  renderAll(); persist(); setView('guide');
 }
 async function demoProject() {
   try { const r = await fetch('data/demo-factory.json'); if (r.ok) return await r.json(); } catch (e) { }
@@ -1075,14 +1082,17 @@ async function demoProject() {
 async function newProjectFlow() {
   const hasSandbox = !!lsGet(STORE);
   const starts = ['Guided study (step by step)', 'Empty site', 'Demo factory (learn by example)', 'Excel layout file (.xlsx)'].concat(hasSandbox ? ['My sandbox in this browser'] : []);
-  const r = await dialog('New project', [{ label: 'Project name', value: '', max: 80 }, { label: 'Start with', type: 'select', options: starts, value: starts[0] }], 'Create');
+  const typeLabels = Object.values(TYPES).map(t => t.label);
+  const r = await dialog('New project', [{ label: 'Project name', value: '', max: 80 }, { label: 'What are you planning?', type: 'select', options: typeLabels, value: typeLabels[0] }, { label: 'Start with', type: 'select', options: starts, value: starts[0] }], 'Create');
+  if (!r) return; const typeId = Object.keys(TYPES).find(k => TYPES[k].label === r[1]) || 'factory'; r.splice(1, 1);
   if (!r) return; const name = cStr(r[0], 80).trim(); if (!name) return toast('Give the project a name');
   let content = null;
   if (r[1] === starts[0] || r[1] === starts[1]) {
     const d = await dialog('Site size', [{ label: 'Width (m)', value: '100', type: 'number' }, { label: 'Depth (m)', value: '60', type: 'number' }], 'Create project');
     if (!d) return; const w = Math.min(5000, parseFloat(d[0])), h = Math.min(5000, parseFloat(d[1])); if (!(w > 0 && h > 0)) return toast('Width and depth must be above 0');
     content = { layouts: [newLayout(r[1] === starts[0] ? 'Study' : 'Layout 1', w, h)] };
-    if (r[1] === starts[0]) content.layouts[0].study = cleanStudy({ sid: uid() }, { cStr, cNum, cId });
+    if (r[1] === starts[0]) content.layouts[0].study = cleanStudy({ sid: uid(), type: typeId }, { cStr, cNum, cId });
+    if (typeId !== 'factory') content.categories = typeOf(typeId).cats.map(c => ({ name: c.name, color: c.color }));
   } else if (r[1] === starts[2]) content = await demoProject();
   else if (r[1] === starts[4]) content = normalize(lsGet(STORE));
   else {
@@ -1096,7 +1106,7 @@ async function newProjectFlow() {
   snapshot(); const n = normalize(content);
   P.layouts = n.layouts.map(l => ({ ...l, id: uid() })); if (content.categories) P.categories = n.categories; P.active = 0;
   hist.length = 0; renderAll(); persist(); toast('Project created');
-  if (r[1] === starts[0] || r[1] === starts[2]) Guide.open();
+  if (r[1] === starts[0] || r[1] === starts[2]) setView('guide');
 }
 
 // ---------- guided study ----------
@@ -1104,12 +1114,23 @@ const Guide = createGuide({
   P: () => P, L, canEdit, snapshot, persist, renderAll, toast, dialog, sure, esc, fmt, r2, uid, REL, guessCat,
   catColor: n => catOf(n)?.color, catNames: () => P.categories.map(c => c.name),
   setActive: i => { if (i < 0) return; P.active = i; sel.clear(); renderAll(); persist(); },
-  showDrawing: flow => { Guide.close(); if (flow) showRel = true; renderAll(); },
+  showDrawing: flow => { if (flow) showRel = true; setView('draw'); },
   projectName: () => WS?.kind === 'cloud' ? WS.name : 'Sandbox',
   newStudy: () => cleanStudy({ sid: uid(), kind: 'base' }, { cStr, cNum, cId }),
+  ensureCat: (name, color) => { if (catOf(name)) return name; if (canAdmin() && P.categories.length < 200) { P.categories.push({ name, color: cColor(color, '#B0BEC5') }); return name; } return catOf('Other') ? 'Other' : P.categories[0].name; },
+  defaultType: () => P?.layouts.find(l => l.study)?.study.type || 'factory',
 });
-$('#vGuide').onclick = () => Guide.open();
-$('#vDraw').onclick = () => { Guide.close(); renderAll(); };
+const View3D = createView3D({ L, P: () => P, catColor: n => catOf(n)?.color });
+function setView(v) {
+  if (v !== 'guide') Guide.close(); if (v !== '3d') View3D.close();
+  if (v === 'guide') Guide.open(); if (v === '3d') View3D.open();
+  document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.id === { guide: 'vGuide', draw: 'vDraw', '3d': 'v3d' }[v]));
+  if (v === 'draw') renderAll();
+}
+$('#vGuide').onclick = () => setView('guide');
+$('#vDraw').onclick = () => setView('draw');
+$('#v3d').onclick = () => setView('3d');
+$('#floorSel').onchange = e => { curFloor = e.target.value; sel.clear(); renderObjects(); renderList(); renderProps(); };
 
 // ---------- start ----------
 $('#homeBtn').onclick = showHome; $('#projBtn').onclick = showHome;

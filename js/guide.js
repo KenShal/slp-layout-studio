@@ -3,6 +3,8 @@
 // shared parts of the study (activities, routes, ratings…) are copied to every sibling whenever they change.
 // Studies nest: plan the whole site, then "plan inside" any activity, up to LEVELS deep.
 
+import { TYPES, typeOf, guessTypeCat } from './types.js?v=10';
+
 export const LEVELS = 3;
 const STEPS = [
   'Set the scene', 'List activities', 'Material flow', 'Relationships', 'Relationship diagram',
@@ -37,10 +39,6 @@ const CHECKS = [
   ['aisles', 'Aisles and forklift routes wide enough'], ['env', 'Noise, fumes and dust kept away from people'],
   ['expand', 'Room to grow in the next 3–5 years'], ['people', 'Short walks to toilets, canteen and offices'],
 ];
-const QUICK = {
-  site: ['Receiving', 'Raw material store', 'Machining', 'Welding', 'Paint shop', 'Assembly', 'Testing', 'Packing', 'Finished goods store', 'Dispatch', 'Quality lab', 'Maintenance', 'Office', 'Toilets & changing', 'Canteen', 'Utilities'],
-  sub: ['Workstation', 'Machine', 'Work-in-progress buffer', 'Material rack', 'Tool crib', 'Inspection point', 'Supervisor desk', 'Packing table', 'Scrap bin area', 'Aisle'],
-};
 const REASONS = ['Material flow', 'Shared people', 'Shared equipment', 'Supervision', 'Paperwork and communication', 'Noise', 'Fumes or dust', 'Fire or safety risk', 'Cleanliness', 'Customer or visitor access'];
 const RATE = { A: 4, E: 3, I: 2, O: 1, U: 0 };
 const PQRST = [['product', 'P', 'Product', 'What do you make? Group items into families that follow the same path.'], ['quantity', 'Q', 'Quantity', 'How many of each family per day or month?'],
@@ -70,7 +68,7 @@ export function cleanStudy(s, { cStr, cNum, cId }) {
   if (!factors.length) factors = DEFAULT_FACTORS.map(([name, w]) => ({ name, w }));
   const fr = {}; if (s.fr && typeof s.fr === 'object') for (const k of Object.keys(s.fr).slice(0, 12)) if (/^\d{1,2}$/.test(k) && /^[AEIOU]$/.test(s.fr[k])) fr[k] = s.fr[k];
   const checks = {}; if (s.checks && typeof s.checks === 'object') for (const [k] of CHECKS) if (s.checks[k]) checks[k] = true;
-  return { sid: cId(s.sid), kind: s.kind === 'option' ? 'option' : 'base', pqrst, acts, routes, allowance: cNum(s.allowance, 15, 0, 300),
+  return { sid: cId(s.sid), kind: s.kind === 'option' ? 'option' : 'base', type: TYPES[s.type] ? s.type : 'factory', pqrst, acts, routes, allowance: cNum(s.allowance, 15, 0, 300),
     factors, fr, chosen: /^[A-Za-z0-9_-]{1,40}$/.test(s.chosen || '') ? s.chosen : '', checks, reported: !!s.reported };
 }
 
@@ -138,7 +136,7 @@ export function generateBlocks(areas, C, R, want = 3) {
 export function createGuide(ctx) {
   const { esc, fmt, r2, uid, REL } = ctx;
   const root = document.getElementById('guide');
-  let open = false, scope = '', step = 0, diag = {}, subAlt = null;
+  let open = false, scope = '', step = 0, diag = {}, subAlt = null, pickType = ctx.defaultType ? ctx.defaultType() : 'factory';
   const S = () => ctx.L().study;
   const acts = () => S().acts;
   const actById = id => acts().find(a => a.id === id);
@@ -189,7 +187,7 @@ export function createGuide(ctx) {
   // ---------- saving ----------
   function propagate() {
     const me = ctx.L(), s = me.study; if (!s) return;
-    const shared = JSON.stringify({ pqrst: s.pqrst, acts: s.acts, routes: s.routes, allowance: s.allowance, factors: s.factors, chosen: s.chosen, checks: s.checks, reported: s.reported });
+    const shared = JSON.stringify({ type: s.type, pqrst: s.pqrst, acts: s.acts, routes: s.routes, allowance: s.allowance, factors: s.factors, chosen: s.chosen, checks: s.checks, reported: s.reported });
     const ids = new Set(s.acts.map(a => a.id)), inStudy = k => { const [a, b] = k.split('|'); return ids.has(a) && ids.has(b); };
     for (const l of ctx.P().layouts) if (l !== me && l.study && l.study.sid === s.sid) {
       Object.assign(l.study, JSON.parse(shared));
@@ -286,7 +284,8 @@ export function createGuide(ctx) {
         <div class="kpis"><div><b>${fmt(a.area)} m²</b><small>area planned for ${esc(a.name)}</small></div><div><b>${b ? `${fmt(b.w)} × ${fmt(b.h)} m` : '—'}</b><small>${b ? 'block on this layout' : 'not drawn on this layout yet'}</small></div><div><b>Level ${depthOf(a) + 1} of ${LEVELS}</b><small>planning depth</small></div></div>
         <label class="f"><span>What happens inside ${esc(a.name)}?</span><textarea rows="3" data-note="${esc(a.id)}" maxlength="500" ${ro()} placeholder="e.g. Three CNC cells, a deburring bench and a WIP rack">${esc(a.note)}</textarea></label>`);
     }
-    return card(`<h3>The five key inputs</h3><div class="pqrst">${PQRST.map(([k, L, t, ph]) => `<label class="f"><span><b class="pq">${L}</b> ${t}</span><textarea rows="3" data-pq="${k}" maxlength="1500" ${ro()} placeholder="${esc(ph)}">${esc(s.pqrst[k])}</textarea></label>`).join('')}</div>`) +
+    const T = typeOf(s.type);
+    return card(`<h3>What are you planning?</h3><div class="chips typepick">${Object.entries(TYPES).map(([id, t]) => `<button class="chip ${s.type === id ? 'on sel' : ''}" data-type="${id}" ${ro()}>${esc(t.label)}</button>`).join('')}</div>`) + card(`<h3>The five key inputs</h3><div class="pqrst">${PQRST.map(([k, L, t, ph0], qi) => { const ph = T.pq[qi] || ph0; return `<label class="f"><span><b class="pq">${L}</b> ${t}</span><textarea rows="3" data-pq="${k}" maxlength="1500" ${ro()} placeholder="${esc(ph)}">${esc(s.pqrst[k])}</textarea></label>`; }).join('')}</div>`) +
       card(`<h3>The site</h3><p class="hint">The space available for this layout. You can change it later.</p><div class="row" style="max-width:420px"><label class="f"><span>Width (m)</span><input type="number" id="gW" min="1" max="5000" value="${l.w}" ${ro()}></label><label class="f"><span>Depth (m)</span><input type="number" id="gD" min="1" max="5000" value="${l.h}" ${ro()}></label></div><div class="hint">${fmt(l.w * l.h)} m² in total.</div>`);
   }
   function bodyActs() {
@@ -299,11 +298,11 @@ export function createGuide(ctx) {
         <td>${ctx.canEdit() ? `<button class="btn sm ghost danger" data-del="${esc(a.id)}" title="Remove">✕</button>` : ''}</td></tr>`;
     }).join('');
     const have = new Set(list.map(a => a.name.toLowerCase()));
-    const quick = (scope ? QUICK.sub : QUICK.site).filter(q => !have.has(q.toLowerCase()));
+    const T = typeOf(S().type), quick = (scope ? T.sub : T.site).filter(q => !have.has(q[0].toLowerCase()));
     const R = region(), imp = R ? l.spaces.filter(s => s.name && !actById(s.id) && s.x >= R.x - 0.01 && s.y >= R.y - 0.01 && s.x + s.w <= R.x + R.w + 0.01 && s.y + s.h <= R.y + R.h + 0.01 && s.id !== scope && !(s.w >= R.w && s.h >= R.h)) : [];
     return card(`${list.length ? `<table class="list gt"><tr><th></th><th>Activity</th><th>Category</th><th style="width:120px">Area (m²)</th><th></th><th></th></tr>${rows}</table>` : `<p class="empty">No activities yet. Add the first one below${quick.length ? ', or tap a suggestion' : ''}.</p>`}
       ${ctx.canEdit() ? `<div class="row gadd"><input type="text" id="gaName" maxlength="120" placeholder="Add an activity, e.g. Paint shop"><input type="number" id="gaArea" min="0" step="any" placeholder="Area m²" style="max-width:130px"><button class="btn pri" id="gaAdd" style="flex:none">Add</button></div>
-      ${quick.length ? `<div class="chips"><span class="hint">Suggestions</span>${quick.map(q => `<button class="chip" data-quick="${esc(q)}">＋ ${esc(q)}</button>`).join('')}</div>` : ''}
+      ${quick.length ? `<div class="chips"><span class="hint">Suggestions</span>${quick.map(([q, c, a]) => `<button class="chip" data-quick="${esc(q)}" data-cat="${esc(c)}" data-area="${a}" title="Typical ${a} m²">＋ ${esc(q)}</button>`).join('')}</div>` : ''}
       ${imp.length ? `<div class="gimport"><button class="btn" id="gaImport">Add the ${imp.length} named box${imp.length > 1 ? 'es' : ''} from the drawing</button><span class="hint"> Uses each box's name, category and size.</span></div>` : ''}` : ''}`);
   }
   function bodyFlow() {
@@ -311,7 +310,7 @@ export function createGuide(ctx) {
     if (list.length < 2) return card('<p class="empty">Add at least two activities in step 2 first.</p>');
     const routes = S().routes.filter(r => r.scope === scope);
     const rc = routes.map(r => `<div class="route"><div class="row"><input type="text" data-r="${esc(r.id)}" data-f="name" maxlength="80" value="${esc(r.name)}" placeholder="Product family, e.g. Small pumps" ${ro()}>
-        <label class="qty"><input type="number" data-r="${esc(r.id)}" data-f="qty" min="0" step="any" value="${r.qty}" ${ro()}><span>loads / day</span></label>${ctx.canEdit() ? `<button class="btn sm ghost danger" data-rdel="${esc(r.id)}" title="Remove route" style="flex:none">✕</button>` : ''}</div>
+        <label class="qty"><input type="number" data-r="${esc(r.id)}" data-f="qty" min="0" step="any" value="${r.qty}" ${ro()}><span>${esc(typeOf(S().type).unitLabel)}</span></label>${ctx.canEdit() ? `<button class="btn sm ghost danger" data-rdel="${esc(r.id)}" title="Remove route" style="flex:none">✕</button>` : ''}</div>
         <div class="seq">${r.seq.filter(x => ids.has(x)).map((x, i) => `${i ? '<span class="arrow">→</span>' : ''}<span class="chip on">${esc(name(x))}${ctx.canEdit() ? `<button data-rs="${esc(r.id)}" data-i="${i}" aria-label="Remove step">×</button>` : ''}</span>`).join('')}
         ${ctx.canEdit() ? `<select class="addstep" data-radd="${esc(r.id)}"><option value="">${r.seq.length ? '＋ next step' : '＋ first step'}</option>${actOpts(list)}</select>` : ''}</div></div>`).join('');
     const { dir, pair } = flows(), tot = Object.values(pair).reduce((a, b) => a + b, 0);
@@ -320,7 +319,7 @@ export function createGuide(ctx) {
       ft = `<div class="relwrap"><table class="rel ft"><tr><th class="rh">From \\ To</th>${list.map((a, i) => `<th title="${esc(a.name)}">${i + 1}</th>`).join('')}<th>Σ</th></tr>` +
         list.map((a, i) => { let row = 0; const cells = list.map(b => { const v = dir[a.id + '>' + b.id] || 0; row += v; return a === b ? '<td class="d"></td>' : `<td>${v ? fmt(v) : ''}</td>`; }).join(''); return `<tr><th class="rh">${i + 1}. ${esc(a.name)}</th>${cells}<td><b>${row ? fmt(row) : ''}</b></td></tr>`; }).join('') + '</table></div>';
       const sug = suggestFromFlow(pair);
-      ft += `<h3 class="sub">Flow intensity, highest first</h3><table class="list"><tr><th>#</th><th>Between</th><th>Loads / day</th><th>Share</th><th>Suggests</th></tr>` +
+      ft += `<h3 class="sub">Flow intensity, highest first</h3><table class="list"><tr><th>#</th><th>Between</th><th>${esc(typeOf(S().type).unitLabel)}</th><th>Share</th><th>Suggests</th></tr>` +
         Object.entries(pair).sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, v], i) => { const [a, b] = k.split('|'); return `<tr><td class="muted">${i + 1}</td><td>${esc(name(a))} ↔ ${esc(name(b))}</td><td>${fmt(v)}</td><td><span class="fbar" style="width:${Math.max(2, v / tot * 160)}px"></span> ${Math.round(v / tot * 100)}%</td><td><span class="pill r-${sug[k]}">${sug[k]}</span></td></tr>`; }).join('') + '</table>';
     }
     return card(`<h3>Product routes</h3><p class="hint">One route per product family: pick the activities in the order the product visits them, and how many loads travel that path a day.</p>${rc || '<p class="empty">No routes yet.</p>'}${ctx.canEdit() ? '<button class="btn" id="grAdd">＋ Add a route</button>' : ''}`) +
@@ -374,7 +373,7 @@ export function createGuide(ctx) {
     const sib = siblings();
     return card(`<p>Generate block layouts for the ${list.length} activities on the ${fmt(l.w)} × ${fmt(l.h)} m site. Each option opens as a new tab; nothing you have drawn is changed.</p>
       ${ctx.canEdit() ? '<button class="btn pri" id="gGen">Generate 3 options</button>' : ''}`) +
-      `<div class="gopts">${sib.map(o => { const m = metrics(o); return `<div class="gopt ${o === l ? 'cur' : ''}">${miniPlan(o)}<div class="meta"><b>${esc(o.name)}</b><span>${o.study.kind === 'option' ? 'Generated option' : 'Starting layout'} · ${m.placed}/${m.n} placed</span><span>${fmt(Math.round(m.flowDist))} load·m / day</span></div>${o === l ? '<span class="role">open</span>' : `<button class="btn sm" data-tab="${esc(o.id)}">Open</button>`}</div>`; }).join('')}</div>`;
+      `<div class="gopts">${sib.map(o => { const m = metrics(o); return `<div class="gopt ${o === l ? 'cur' : ''}">${miniPlan(o)}<div class="meta"><b>${esc(o.name)}</b><span>${o.study.kind === 'option' ? 'Generated option' : 'Starting layout'} · ${m.placed}/${m.n} placed</span><span>${fmt(Math.round(m.flowDist))} ${esc(typeOf(S().type).unit)}·m / day</span></div>${o === l ? '<span class="role">open</span>' : `<button class="btn sm" data-tab="${esc(o.id)}">Open</button>`}</div>`; }).join('')}</div>`;
   }
   function bodyAdjust() {
     const s = S();
@@ -388,7 +387,7 @@ export function createGuide(ctx) {
     const aeP = ms.map(m => m.ae ? m.aeHit / m.ae : null), ba = best(aeP, false);
     const head = `<tr><th></th>${sib.map(o => `<th>${esc(o.name)}${s.chosen === o.id ? ' <span class="pill r-I">chosen</span>' : ''}</th>`).join('')}</tr>`;
     let h = card(`<h3>By the numbers${scope ? ' — inside ' + esc(actById(scope).name) : ''}</h3><div class="relwrap"><table class="list cmp">${head}
-      <tr><td>Material handling<br><small class="muted">loads × metres per day, lower is better</small></td>${fd.map(v => `<td class="${v !== null && v === bf ? 'best' : ''}">${v === null ? '—' : fmt(Math.round(v))}</td>`).join('')}</tr>
+      <tr><td>Material handling<br><small class="muted">${esc(typeOf(S().type).unit)} × metres per day, lower is better</small></td>${fd.map(v => `<td class="${v !== null && v === bf ? 'best' : ''}">${v === null ? '—' : fmt(Math.round(v))}</td>`).join('')}</tr>
       <tr><td>A and E pairs touching</td>${ms.map((m, i) => `<td class="${aeP[i] !== null && aeP[i] === ba ? 'best' : ''}">${m.ae ? `${m.aeHit} of ${m.ae}` : '—'}</td>`).join('')}</tr>
       <tr><td>X pairs touching</td>${ms.map(m => `<td class="${m.x ? 'bad' : ''}">${m.x}</td>`).join('')}</tr>
       <tr><td>Activities placed</td>${ms.map(m => `<td>${m.placed} of ${m.n}</td>`).join('')}</tr></table></div>`);
@@ -416,14 +415,15 @@ export function createGuide(ctx) {
   function intro() {
     const l = ctx.L(), named = l.spaces.filter(s => s.name && s.slp).length;
     root.innerHTML = `<div class="gintro"><span class="eyebrow">Guided SLP study</span><h1>Plan <em>${esc(l.name)}</em><br>step by step.</h1>
-      <p class="lead">Ten short steps take you from the facts about your products to a scored, printable layout recommendation — the Systematic Layout Planning method, without the textbook.</p>
+      <p class="lead">Ten short steps take you from the facts about what you do to a scored, printable layout recommendation — the Systematic Layout Planning method, without the textbook.</p>
       <ol class="gsteplist">${STEPS.map((t, i) => `<li><span>${i + 1}</span>${t}</li>`).join('')}</ol>
-      ${ctx.canEdit() ? `${named ? `<label class="chk"><input type="checkbox" id="gUse" checked> Start from the ${named} named boxes already on this layout</label>` : ''}<button class="btn pri lg" id="gStart">Start the study</button>` : '<p class="hint">No study has been started on this layout yet. Editors can start one.</p>'}
+      ${ctx.canEdit() ? `<div class="chips typepick center"><span class="hint">I'm planning a</span>${Object.entries(TYPES).map(([id, t]) => `<button class="chip ${id === pickType ? 'on sel' : ''}" data-ptype="${id}">${esc(t.label.toLowerCase())}</button>`).join('')}</div>${named ? `<label class="chk"><input type="checkbox" id="gUse" checked> Start from the ${named} named boxes already on this layout</label>` : ''}<button class="btn pri lg" id="gStart">Start the study</button>` : '<p class="hint">No study has been started on this layout yet. Editors can start one.</p>'}
       <p class="hint" style="margin-top:22px">Plan the whole site first, then open any area to plan inside it — up to ${LEVELS} levels deep.</p></div>`;
+    root.querySelectorAll('[data-ptype]').forEach(c => c.onclick = () => { pickType = c.dataset.ptype; intro(); });
     const b = root.querySelector('#gStart'); if (!b) return;
     b.onclick = () => {
       const use = root.querySelector('#gUse')?.checked;
-      ctx.snapshot(); const st = ctx.newStudy();
+      ctx.snapshot(); const st = ctx.newStudy(); st.type = pickType;
       if (use) st.acts = l.spaces.filter(s => s.name && s.slp).map(s => ({ id: s.id, name: s.name, cat: s.cat, area: r2(s.w * s.h), parent: '', note: s.note || '' }));
       l.study = st; ctx.persist(); scope = ''; step = 0; render();
     };
@@ -473,14 +473,16 @@ export function createGuide(ctx) {
       if (f === 'cat') { a.cat = inp.value; for (const o of siblings()) { const b = boxOf(o, a.id); if (b) b.cat = inp.value; } }
       if (f === 'area') a.area = Math.max(0, Math.min(1e7, parseFloat(inp.value) || 0));
     }));
-    const addAct = (name, ar) => {
+    const addAct = (name, ar, cat) => {
       name = String(name || '').trim().slice(0, 120); if (!name) return;
       if (acts().length >= 300) return ctx.toast('A study can hold up to 300 activities');
-      commit(() => acts().push({ id: uid(), name, cat: ctx.guessCat(name), area: Math.max(0, Math.min(1e7, parseFloat(ar) || 0)), parent: scope, note: '' }));
+      const type = S().type, c = cat || guessTypeCat(type, name, ctx.guessCat), col = typeOf(type).cats.find(x => x.name === c)?.color;
+      commit(() => acts().push({ id: uid(), name, cat: ctx.ensureCat(c, col), area: Math.max(0, Math.min(1e7, parseFloat(ar) || 0)), parent: scope, note: '' }));
       setTimeout(() => root.querySelector('#gaName')?.focus(), 0);
     };
     if ($1('#gaAdd')) { $1('#gaAdd').onclick = () => addAct($1('#gaName').value, $1('#gaArea').value); $1('#gaName').onkeydown = $1('#gaArea').onkeydown = e => { if (e.key === 'Enter') $1('#gaAdd').click(); }; }
-    $$('[data-quick]').forEach(b => b.onclick = () => addAct(b.dataset.quick, 0));
+    $$('[data-quick]').forEach(b => b.onclick = () => addAct(b.dataset.quick, b.dataset.area, b.dataset.cat));
+    $$('[data-type]').forEach(b => b.onclick = () => { if (!ctx.canEdit() || S().type === b.dataset.type) return; commit(() => S().type = b.dataset.type); });
     if ($1('#gaImport')) $1('#gaImport').onclick = () => {
       const R = region(); commit(() => { for (const s of l.spaces) if (s.name && !actById(s.id) && s.id !== scope && s.x >= R.x - 0.01 && s.y >= R.y - 0.01 && s.x + s.w <= R.x + R.w + 0.01 && s.y + s.h <= R.y + R.h + 0.01 && !(s.w >= R.w && s.h >= R.h) && acts().length < 300) acts().push({ id: s.id, name: s.name, cat: s.cat, area: r2(s.w * s.h), parent: scope, note: s.note || '' }); });
     };

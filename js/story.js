@@ -7,6 +7,18 @@ const BLOCKS = [ // id, name, colour, area (m²)
   ['D', 'Dispatch', '#F5E39B', 400], ['O', 'Office', '#A9E2D7', 430], ['C', 'Canteen', '#E4C0F0', 290],
   ['k1', 'Kitting', '#F5E39B', 0], ['l1', 'Assembly line 1', '#C6B9F6', 0], ['l2', 'Assembly line 2', '#C6B9F6', 0], ['wip', 'WIP rack', '#F8D3A0', 0], ['sup', 'Supervisor', '#A9E2D7', 0],
 ];
+const SETS = {
+  factory: { label: 'Factory', unit: 'load·m per day', flow: 'testing sits across the plant from packing, so every pump makes the long trip', x: 'paint fumes and the canteen', deep: 'kitting, lines, racks', names: {} },
+  restaurant: { label: 'Restaurant', unit: 'm walked per day', flow: 'the pass sits far from the service station, so every plate takes the long walk', x: 'the bins and plated food', deep: 'grill, fryers, benches',
+    names: { R: 'Delivery door', S: 'Dry store', M: 'Prep kitchen', W: 'Cold room', P: 'Plating', A: 'Cooking line', T: 'Pass', K: 'Service station', D: 'Dining room', O: 'Office', C: 'Bins & waste', k1: 'Prep bench', l1: 'Grill & range', l2: 'Fryers', wip: 'Plating shelf', sup: 'Head chef' } },
+  retail: { label: 'Shop', unit: 'm walked per day', flow: 'checkouts sit far from bagging and the exit, so every customer zig-zags', x: 'waste bins and fresh food', deep: 'aisles, displays, promotions',
+    names: { R: 'Goods-in', S: 'Stockroom', M: 'Fresh produce', W: 'Bakery', P: 'Grocery aisles', A: 'Main sales floor', T: 'Checkouts', K: 'Bagging', D: 'Exit', O: 'Office', C: 'Waste & recycling', k1: 'Promotions', l1: 'Aisle 1', l2: 'Aisle 2', wip: 'Seasonal', sup: 'Info desk' } },
+  office: { label: 'Office', unit: 'm walked per day', flow: 'the print room is far from the team that prints most, so people walk all day', x: 'the noisy server room and meeting rooms', deep: 'desks, teams, lockers',
+    names: { R: 'Reception', S: 'Waiting', M: 'Open workspace', W: 'Focus rooms', P: 'Meeting rooms', A: 'Team hub', T: 'Print & copy', K: 'Kitchenette', D: 'Lounge', O: 'Managers', C: 'Server room', k1: 'Hot desks', l1: 'Team A', l2: 'Team B', wip: 'Lockers', sup: 'Team lead' } },
+  clinic: { label: 'Clinic', unit: 'm walked per day', flow: 'the lab is across the building from treatment, so every sample travels far', x: 'clinical waste and consult rooms', deep: 'bays, supplies, nurse station',
+    names: { R: 'Entrance', S: 'Reception', M: 'Waiting room', W: 'Triage', P: 'Consult rooms', A: 'Treatment area', T: 'Lab', K: 'Pharmacy', D: 'Exit', O: 'Staff room', C: 'Waste store', k1: 'Bay 1', l1: 'Bay 2', l2: 'Bay 3', wip: 'Supplies', sup: 'Nurse station' } },
+};
+const V = (k) => `<span data-v="${k}"></span>`;
 const MAIN = BLOCKS.filter(b => b[3]).map(b => b[0]), KIDS = BLOCKS.filter(b => !b[3]).map(b => b[0]);
 const FLOWS = [['R', 'S', 40], ['S', 'M', 40], ['M', 'W', 10], ['W', 'P', 10], ['P', 'A', 10], ['M', 'A', 30], ['A', 'T', 34], ['T', 'K', 34], ['K', 'D', 40]];
 const RELS = [['R', 'S', 'A'], ['S', 'M', 'A'], ['M', 'W', 'E'], ['W', 'P', 'E'], ['P', 'A', 'E'], ['M', 'A', 'I'], ['A', 'T', 'A'], ['T', 'K', 'A'], ['K', 'D', 'A'], ['O', 'A', 'O'], ['C', 'P', 'X']];
@@ -16,12 +28,12 @@ const RC = { A: ['#E53935', 1.1], E: ['#FB8C00', .85], I: ['#43A047', .6], O: ['
 const CHAPTERS = [
   ['Activities', 'Every factory starts as a list.', 'Write down every area that needs floor space: the processes, and everything that supports them.'],
   ['Space', 'Give each one a size.', 'Rough areas are enough to begin. The totals tell you early whether it will all fit.'],
-  ['Material flow', 'Trace how products move.', 'Add the route each product takes and how many loads travel it a day. Thick arrows are the moves that cost you most. Here, testing sits across the plant from packing, so every pump makes the long trip.'],
-  ['Relationships', 'Rate what must be close.', 'Flow is not everything. <b class="ra">A</b> means it must be together; <b class="rx">X</b> means keep it apart, such as paint fumes and the canteen.'],
+  ['Material flow', 'Trace how products move.', `Add the route each product, plate or person takes and how often. Thick arrows are the moves that cost you most. Here, ${V('flow')}.`],
+  ['Relationships', 'Rate what must be close.', `Flow is not everything. <b class="ra">A</b> means it must be together; <b class="rx">X</b> means keep it apart — like ${V('x')}.`],
   ['Diagram', 'Let relationships pull.', 'Forget the walls for a moment. Related areas pull together and X pairs push apart, so clusters appear on their own.'],
   ['Block layout', 'Snap into real blocks.', 'SLP Studio turns the diagram into blocks sized to their area and tries hundreds of arrangements. You get the best three as options.'],
-  ['Evaluate', 'Compare with numbers.', 'Material handling drops from 13,492 to 8,190 load-metres a day — <b>39% less travel</b>, every day, for every pump.'],
-  ['Levels', 'Then go one level deeper.', 'Open any area and plan inside it the same way — kitting, lines, racks — up to three levels deep.'],
+  ['Evaluate', 'Compare with numbers.', 'Travel drops from 13,492 to 8,190 a day — <b>39% less walking and carrying</b>, every single day.'],
+  ['Levels', 'Then go one level deeper.', `Open any area and plan inside it the same way — ${V('deep')} — up to three levels deep. Then see it all in 3D.`],
 ];
 
 function scenes() {
@@ -56,26 +68,28 @@ function scenes() {
   return S;
 }
 
-export function mountStory(host, { onStart, startLabel = 'Start the free SLP course' } = {}) {
+export function mountStory(host, { onStart, startLabel = 'Start the free SLP course', intro = '' } = {}) {
   if (!host) return;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const SC = scenes();
   host.innerHTML = `<div class="story-grid">
     <div class="story-stage" data-s="0"><div class="st" aria-hidden="true">
-      ${BLOCKS.map(([id, name, col, area]) => `<div class="sb ${KIDS.includes(id) ? 'kid' : ''}" data-id="${id}" style="background:${col}"><b>${name}</b>${area ? `<small>${area} m²</small>` : ''}</div>`).join('')}
+      ${BLOCKS.map(([id, name, col, area]) => `<div class="sb ${KIDS.includes(id) ? 'kid' : ''}" data-id="${id}" style="background:${col}"><b data-n="${id}">${name}</b>${area ? `<small>${area} m²</small>` : ''}</div>`).join('')}
       <svg class="sl" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
         <defs><marker id="sArr" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0L10,5L0,10z" fill="#0071E3"/></marker></defs>
         <g class="gflow">${FLOWS.map(([a, b, q]) => `<line data-a="${a}" data-b="${b}" stroke="#0071E3" stroke-width="${0.25 + q / 40 * 0.9}" marker-end="url(#sArr)"/>`).join('')}</g>
         <g class="grel">${RELS.map(([a, b, r]) => `<line data-a="${a}" data-b="${b}" stroke="${RC[r][0]}" stroke-width="${RC[r][1]}" ${r === 'X' ? 'stroke-dasharray="1.6 1.2"' : ''}/>`).join('')}</g>
         <g class="gkid">${KIDRELS.map(([a, b, r]) => `<line data-a="${a}" data-b="${b}" stroke="${RC[r][0]}" stroke-width="${RC[r][1]}"/>`).join('')}</g>
       </svg>
-    </div><div class="sscore" aria-hidden="true"><small>Material handling</small><b>13,492</b><span>load·m per day</span><em>−39%</em></div></div>
-    <div class="story-text">${CHAPTERS.map(([eb, h, p], i) => `<article class="sch" data-i="${i}"><span class="eyebrow">${String(i + 1).padStart(2, '0')} · ${eb}</span><h3>${h}</h3><p>${p}</p></article>`).join('')}
-      <article class="sch last" data-i="7"><h3>Your factory is next.</h3><p>Ten guided steps, with lessons along the way. Free, in your browser.</p><button class="btn pri lg" data-start>${startLabel}</button></article></div></div>`;
+    </div><div class="sscore" aria-hidden="true"><small>Material handling</small><b>13,492</b><span data-v="unit">load·m per day</span><em>−39%</em></div></div>
+    <div class="story-text">${intro ? `<article class="sch intro on" data-i="0">${intro}<div class="chips typepick" role="group" aria-label="Type of space">${Object.entries(SETS).map(([k, t]) => `<button class="chip ${k === 'factory' ? 'on sel' : ''}" data-set="${k}">${t.label}</button>`).join('')}</div></article>` : ''}${CHAPTERS.map(([eb, h, p], i) => `<article class="sch" data-i="${i}"><span class="eyebrow">${String(i + 1).padStart(2, '0')} · ${eb}</span><h3>${h}</h3><p>${p}</p></article>`).join('')}
+      <article class="sch last" data-i="7"><h3>Your space is next.</h3><p>Ten guided steps, with lessons along the way. Free, in your browser.</p><button class="btn pri lg" data-start>${startLabel}</button></article></div></div>`;
   const st = host.querySelector('.st'), stage = host.querySelector('.story-stage'), els = {}, cur = {}, lines = [...host.querySelectorAll('svg.sl line')], num = host.querySelector('.sscore b');
   for (const e of host.querySelectorAll('.sb')) { const id = e.dataset.id; els[id] = e; cur[id] = { ...SC[0][id] }; }
   let scene = 0, shown = 13492;
-  const b = host.querySelector('[data-start]'); if (b && onStart) b.onclick = onStart;
+  const setType = k => { const t = SETS[k] || SETS.factory; host.querySelectorAll('[data-n]').forEach(b => { const base = BLOCKS.find(x => x[0] === b.dataset.n)[1]; b.textContent = t.names[b.dataset.n] || base; }); host.querySelectorAll('[data-v]').forEach(e => e.textContent = t[e.dataset.v]); host.querySelectorAll('[data-set]').forEach(c => c.classList.toggle('on', c.dataset.set === k)); host.querySelectorAll('[data-set]').forEach(c => c.classList.toggle('sel', c.dataset.set === k)); };
+  setType('factory'); host.querySelectorAll('[data-set]').forEach(c => c.onclick = () => setType(c.dataset.set));
+  host.querySelectorAll('[data-start]').forEach(b => { if (onStart) b.onclick = onStart; });
   const io = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { scene = +e.target.dataset.i; stage.dataset.s = scene; host.querySelectorAll('.sch').forEach(c => c.classList.toggle('on', c === e.target)); } }, { rootMargin: '-45% 0px -45% 0px' });
   host.querySelectorAll('.sch').forEach(c => io.observe(c));
   new ResizeObserver(() => st.style.setProperty('--u', st.clientWidth / 100 + 'px')).observe(st);

@@ -360,3 +360,39 @@ svg.sl g { opacity: 0; transition: opacity .6s }
   .sscore { margin-top: 8px; padding: 6px 12px } .sscore b { font-size: 17px }
   .story-text { padding-top: 4vh } .sch { min-height: 56vh } .sch p { font-size: 17px }
 }
+
+/* ---------- business types ---------- */
+.chips.typepick .chip { cursor: pointer; padding: 6px 14px; font-size: 14px }
+.chips.typepick .chip.sel { background: var(--acc); color: var(--accInk); border-color: transparent }
+.chips.center { justify-content: center; margin: 14px 0 18px }
+
+/* ---------- floors ---------- */
+svg .ghost { opacity: .16; pointer-events: none }
+
+/* ---------- 3D view ---------- */
+#view3d { grid-row: 3; grid-column: 1; position: relative; z-index: 2; overflow: hidden; background: radial-gradient(120% 90% at 50% 0%, var(--panel), var(--bg)); touch-action: none }
+#view3d[hidden] { display: none }
+#view3d canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab }
+#view3d canvas:active { cursor: grabbing }
+.v3bar { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; background: var(--glass); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); padding: 6px; border-radius: 14px; box-shadow: var(--shadow); max-width: calc(100% - 28px) }
+.v3bar .btn.on { background: var(--acc2); color: var(--acc) }
+.v3hint { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); color: var(--mut); font-size: 12px; background: var(--glass); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); padding: 5px 12px; border-radius: 980px; white-space: nowrap; pointer-events: none }
+body.v3 .toolbar { display: none }
+body.v3 main { visibility: hidden }
+
+/* ---------- story-first landing ---------- */
+.story.first { margin-top: 0 }
+.story.first .story-text { padding-top: 6vh }
+.sch.intro { min-height: calc(100vh - 140px) }
+.sch.intro h1 { font-size: clamp(38px, 5vw, 64px); line-height: 1.04; letter-spacing: -.035em; margin: 10px 0 16px; font-weight: 700 }
+.sch.intro h1 em { font-style: normal; background: linear-gradient(90deg, var(--acc), #7B61FF); -webkit-background-clip: text; background-clip: text; color: transparent }
+.sch.intro .ctas { display: flex; gap: 12px; flex-wrap: wrap }
+.sch.intro .chips { margin-top: 18px }
+.hnav #homeAuth { gap: 8px }
+.sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.32); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; z-index: 10; padding: 20px; animation: fade .18s ease-out }
+.sheet-bg[hidden] { display: none }
+.sheet { position: relative; width: min(440px, 100%); animation: rise .24s cubic-bezier(.2,.8,.2,1) }
+.sheet .signin { max-width: none; box-shadow: var(--shadow2) }
+.sheet .x { position: absolute; top: 10px; right: 12px; z-index: 1; border: 0; background: none; font-size: 24px; line-height: 1; color: var(--mut); cursor: pointer; padding: 4px 8px; border-radius: 8px }
+.sheet .x:hover { background: color-mix(in srgb, var(--ink) 6%, transparent) }
+@media (max-width: 900px) { .sch.intro { min-height: 60vh } .sch.intro h1 { font-size: clamp(34px, 9vw, 48px) } }
