@@ -1,10 +1,10 @@
 // SLP Studio — plan factory layouts with Systematic Layout Planning. Projects, roles and live saving via Supabase.
-import { importXlsx } from './xlsx-import.js?v=10';
-import * as Sync from './sync.js?v=10';
-import { createGuide, cleanStudy } from './guide.js?v=10';
-import { mountStory } from './story.js?v=10';
-import { createView3D } from './view3d.js?v=10';
-import { TYPES, typeOf } from './types.js?v=10';
+import { importXlsx } from './xlsx-import.js?v=11';
+import * as Sync from './sync.js?v=11';
+import { createGuide, cleanStudy } from './guide.js?v=11';
+import { mountStory } from './story.js?v=11';
+import { createView3D } from './view3d.js?v=11';
+import { TYPES, typeOf } from './types.js?v=11';
 
 // ---------- constants ----------
 const DEFAULT_CATS = [
@@ -109,19 +109,21 @@ let curFloor = 'all';
 let showRel = false, mode = 'select', drag = null, spaceDown = false, focusName = false;
 const hist = [], fut = [];
 let saveT;
-const ROLE = () => WS?.kind === 'local' ? 'local' : Sync.role(); // local | none | viewer | editor | admin | owner
+const ROLE = () => WS?.kind === 'local' ? 'local' : WS?.kind === 'shared' ? 'viewer' : Sync.role(); // local | none | viewer | editor | admin | owner
 const canEdit = () => ['local', 'owner', 'admin', 'editor'].includes(ROLE());
 const canAdmin = () => ['local', 'owner', 'admin'].includes(ROLE());
 const canOwner = () => ['local', 'owner'].includes(ROLE());
 const isCloud = () => WS?.kind === 'cloud';
-const prefKey = () => 'slp-pref-' + (isCloud() ? WS.id : 'sandbox');
+const isShared = () => WS?.kind === 'shared';
+const wsName = () => WS?.kind === 'cloud' || WS?.kind === 'shared' ? WS.name : 'Sandbox';
+const prefKey = () => 'slp-pref-' + (isCloud() ? WS.id : isShared() ? 'shared' : 'sandbox');
 const lsGet = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
 
 function persist() {
   clearTimeout(saveT);
   saveT = setTimeout(() => {
-    if (!WS) return;
+    if (!WS || isShared()) return; // shared links are read-only and never saved
     lsSet(prefKey(), { colorMode: P.colorMode, active: P.active });
     if (WS.kind === 'local') lsSet(STORE, P); else Sync.push(P);
   }, 400);
@@ -489,7 +491,7 @@ function wireProps(items) {
 function fitLabelBox(o) { const fs = o.fs || Math.min(o.h * 0.7, 1.2); const c = { x: o.x + o.w / 2, y: o.y + o.h / 2 }; o.w = r2(Math.max(1, o.text.length * fs * 0.6)); o.h = r2(fs * 1.5); o.x = r2(c.x - o.w / 2); o.y = r2(c.y - o.h / 2); }
 function renderHeaderState() {
   if (!P) return;
-  $('#projName').textContent = WS?.kind === 'cloud' ? WS.name : 'Sandbox';
+  $('#projName').textContent = wsName();
   $('#addLayout').disabled = !canEdit();
   const fs = $('#fileSel'), off = { newBlank: !canEdit(), copy: !canEdit(), delLayout: !canAdmin(), xlsx: !canEdit(), import: !canEdit(),
     members: !isCloud(), renameProject: !isCloud() || !canAdmin(), deleteProject: !isCloud() || !canOwner() };
@@ -905,6 +907,10 @@ function applyRemote(project) { // a newer copy arrived from the shared database
 function renderAuth() {
   const st = Sync.status(), box = $('#auth');
   if (!WS) return;
+  if (isShared()) {
+    box.innerHTML = `<span class="badge plain" title="Anyone with this link can view it. Nobody can change it here.">View only</span><button class="btn pri sm" id="goMake">Plan your own — free</button>`;
+    $('#goMake').onclick = showHome; return;
+  }
   if (!isCloud()) {
     box.innerHTML = `<span class="badge plain" title="Saved in this browser only">This browser</span>${Sync.enabled ? '<button class="btn pri sm" id="goSign">Sign in to save &amp; share</button>' : ''}`;
     if ($('#goSign')) $('#goSign').onclick = showHome; return;
@@ -914,6 +920,25 @@ function renderAuth() {
   $('#shareBtn').onclick = openMembers;
 }
 const ROLE_HELP = { owner: 'Everything, including deleting the project', admin: 'Edit, delete layouts, manage categories and members', editor: 'Edit layouts', viewer: 'View only' };
+const shareUrl = t => location.origin + location.pathname + '#view=' + t;
+async function renderShares() {
+  const box = $('#shBox'); if (!box || !isCloud()) return;
+  const lid = L().id, r = await Sync.listShares(lid);
+  if (!$('#shBox') || L().id !== lid) return;
+  const when = d => d ? new Date(d).toLocaleDateString() : 'never';
+  box.innerHTML = `${r.list.map(x => `<div class="shrow"><input readonly value="${esc(shareUrl(x.token))}" aria-label="Share link"><span class="muted">expires ${esc(when(x.expires_at))}</span><button class="btn sm" data-copy="${esc(x.token)}">Copy</button><button class="btn sm danger" data-off="${esc(x.token)}">Turn off</button></div>`).join('')}
+    <div class="row" style="max-width:560px;margin-top:8px"><select id="shDays" style="flex:none;width:170px"><option value="7">Expires in 7 days</option><option value="30" selected>Expires in 30 days</option><option value="90">Expires in 90 days</option><option value="">Never expires</option></select><button class="btn pri" id="shNew" style="flex:none">Create link</button></div><div id="shMsg" class="hint" style="margin-top:6px"></div>`;
+  const say = t => { if ($('#shMsg')) $('#shMsg').textContent = t || ''; };
+  const copy = async t => { try { await navigator.clipboard.writeText(shareUrl(t)); say('Link copied.'); } catch (e) { say('Select the link and copy it.'); } };
+  box.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copy(b.dataset.copy));
+  box.querySelectorAll('[data-off]').forEach(b => b.onclick = async () => { if (!(await sure('Turn off this link? Anyone using it will lose access.', 'Turn off'))) return; const x = await Sync.revokeShare(b.dataset.off); x.error ? say(x.error) : renderShares(); });
+  $('#shNew').onclick = async () => {
+    $('#shNew').disabled = true; const d = parseInt($('#shDays').value, 10);
+    const x = await Sync.createShare(lid, Number.isFinite(d) ? d : null);
+    if (x.error || !x.token) { $('#shNew').disabled = false; return say(/not found/i.test(x.error || '') ? 'Wait a second for this tab to save, then try again.' : (x.error || 'Could not create the link.')); }
+    await renderShares(); copy(x.token);
+  };
+}
 async function openMembers() {
   if (!isCloud()) return;
   const list = await Sync.listMembers(), me = Sync.email(), admin = canAdmin(), owner = canOwner();
@@ -927,7 +952,9 @@ async function openMembers() {
   openModal('Members of ' + WS.name, `<p class="hint" style="margin:0 0 12px">This project is private. Only the people below can open it. ${Object.entries(ROLE_HELP).map(([k, v]) => `<b>${k}</b>: ${v.toLowerCase()}`).join(' · ')}.</p>
     <table class="list"><tr><th>Email</th><th style="width:140px">Role</th><th></th></tr>${rows}</table>
     ${admin ? `<h3 class="sub">Invite someone</h3><div class="row" style="max-width:560px"><input type="email" id="mEmail" placeholder="colleague@company.com" maxlength="254"><select id="mRole" style="flex:none;width:120px">${roles.filter(x => x !== 'owner').map(x => `<option ${x === 'editor' ? 'selected' : ''}>${x}</option>`).join('')}</select><button class="btn pri" id="mAdd" style="flex:none">Invite</button></div>
-    <p class="hint">They sign in at this site with that email and the project appears in their list.</p>` : ''}<div id="mMsg" class="hint" style="margin-top:8px;color:var(--danger)"></div>`);
+    <p class="hint">They sign in at this site with that email and the project appears in their list.</p>` : ''}<div id="mMsg" class="hint" style="margin-top:8px;color:var(--danger)"></div>
+    ${admin ? `<h3 class="sub">View-only link to “${esc(L().name)}”</h3><p class="hint" style="margin:0 0 10px">Anyone with the link can view this one tab — the drawing, its notes, its study and the 3D view — without signing in. They can't change anything, see other tabs, members or the project name. Turn a link off any time.</p><div id="shBox" class="hint">Loading…</div>` : ''}`);
+  if (admin) renderShares();
   const msg = t => $('#mMsg').textContent = t || '';
   if ($('#mAdd')) {
     const add = async () => { const em = $('#mEmail').value.trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return msg('Enter a valid email.'); const r = await Sync.addMember(em, $('#mRole').value); r.error ? msg(/duplicate/i.test(r.error) ? 'That person is already a member.' : r.error) : openMembers(); };
@@ -945,6 +972,7 @@ const ago = iso => { if (!iso) return ''; const s = (Date.now() - new Date(iso))
 const STORY_HTML = '<div class="story-head" id="storyHead"><span class="eyebrow">How SLP works</span><h2>Watch a space plan itself.</h2></div><section class="story" id="story"></section>';
 let signStep = { email: '', sent: false, pw: false };
 async function showHome() {
+  if (/^#view=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
   closeModal(); setMode('select'); Guide.close(); Guide.reset(); View3D.close();
   if (isCloud()) Sync.closeProject();
   WS = null; P = null;
@@ -1046,7 +1074,7 @@ function enterEditor(project) {
   const pref = lsGet(prefKey()) || {};
   P = normalize({ ...project, colorMode: pref.colorMode || project.colorMode, active: pref.active ?? project.active });
   $('#home').hidden = true; $('#app').hidden = false;
-  document.title = (WS.kind === 'cloud' ? WS.name : 'Sandbox') + ' — SLP Studio';
+  document.title = wsName() + ' — SLP Studio';
   setView('draw'); renderAuth();
 }
 async function openLocal() {
@@ -1054,6 +1082,20 @@ async function openLocal() {
   let data = lsGet(STORE) || lsGet(LEGACY);
   if (!data) data = await demoProject();
   enterEditor(data); persist();
+}
+async function openShared(token) {
+  WS = null; P = null;
+  $('#app').hidden = true; $('#home').hidden = false;
+  $('#homeAuth').innerHTML = ''; $('#homeBody').innerHTML = '<p class="hint" style="text-align:center;padding:80px 0">Opening shared layout…</p>';
+  const r = await Sync.getShared(token);
+  if (r.error) {
+    $('#homeBody').innerHTML = `<section class="hero"><h1 style="font-size:40px">${esc(r.error)}</h1><p>Ask the person who sent it for a new link.</p><div class="ctas"><button class="btn pri lg" id="shHome">Go to SLP Studio</button></div></section>`;
+    $('#shHome').onclick = showHome; return;
+  }
+  const lay = { ...r.layout, id: 'shared' };
+  if (lay.study) lay.study = { ...lay.study, kind: 'base' };
+  WS = { kind: 'shared', name: lay.name };
+  enterEditor({ layouts: [lay], active: 0, ...(r.categories ? { categories: r.categories } : {}) });
 }
 async function openCloud(id) {
   toast('Opening…', 1500);
@@ -1115,7 +1157,7 @@ const Guide = createGuide({
   catColor: n => catOf(n)?.color, catNames: () => P.categories.map(c => c.name),
   setActive: i => { if (i < 0) return; P.active = i; sel.clear(); renderAll(); persist(); },
   showDrawing: flow => { if (flow) showRel = true; setView('draw'); },
-  projectName: () => WS?.kind === 'cloud' ? WS.name : 'Sandbox',
+  projectName: () => wsName(),
   newStudy: () => cleanStudy({ sid: uid(), kind: 'base' }, { cStr, cNum, cId }),
   ensureCat: (name, color) => { if (catOf(name)) return name; if (canAdmin() && P.categories.length < 200) { P.categories.push({ name, color: cColor(color, '#B0BEC5') }); return name; } return catOf('Other') ? 'Other' : P.categories[0].name; },
   defaultType: () => P?.layouts.find(l => l.study)?.study.type || 'factory',
@@ -1144,6 +1186,8 @@ async function boot() {
     onStatus: () => { if (P) { renderAuth(); renderHeaderState(); } },
     onError: e => toast('Could not save: ' + e, 5000),
   });
-  showHome();
+  const m = /^#view=([A-Za-z0-9_-]{24})$/.exec(location.hash);
+  if (m) openShared(m[1]); else showHome();
+  addEventListener('hashchange', () => { const h = /^#view=([A-Za-z0-9_-]{24})$/.exec(location.hash); if (h) openShared(h[1]); });
 }
 boot();

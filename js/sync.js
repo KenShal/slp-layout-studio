@@ -169,3 +169,25 @@ export async function removeMember(addr) {
   const { data, error } = await sb.from('project_members').delete().eq('project_id', pid).eq('email', addr).select('email');
   return { error: msg(error) || (!data?.length ? "You can't remove that member" : null) };
 }
+
+// ---------- read-only share links (one layout tab; owners/admins manage them) ----------
+const TOKEN_RE = /^[A-Za-z0-9_-]{24}$/;
+export async function listShares(layoutId) {
+  const { data, error } = await sb.from('layout_shares').select('token,created_at,expires_at,created_by').eq('project_id', pid).eq('layout_id', layoutId).order('created_at', { ascending: false });
+  return { list: data || [], error: msg(error) };
+}
+export async function createShare(layoutId, days) {
+  const { data, error } = await sb.rpc('create_share', { p_project: pid, p_layout: layoutId, p_days: days || null });
+  return { token: TOKEN_RE.test(data || '') ? data : null, error: msg(error) };
+}
+export async function revokeShare(token) {
+  const { data, error } = await sb.from('layout_shares').delete().eq('project_id', pid).eq('token', token).select('token');
+  return { error: msg(error) || (!data?.length ? "You can't revoke that link" : null) };
+}
+export async function getShared(token) {
+  if (!sb || !TOKEN_RE.test(token)) return { error: 'This link is not valid.' };
+  const { data, error } = await sb.rpc('get_shared_layout', { p_token: token });
+  if (error) return { error: 'Could not load this link. Try again in a moment.' };
+  if (!data || typeof data !== 'object' || !data.data) return { error: 'This link has expired or was turned off.' };
+  return { layout: { ...data.data, name: String(data.name || 'Shared layout').slice(0, 80) }, categories: Array.isArray(data.categories) && data.categories.length ? data.categories : null, updated: data.updated_at };
+}

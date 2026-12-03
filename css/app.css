@@ -396,3 +396,6 @@ body.v3 main { visibility: hidden }
 .sheet .x { position: absolute; top: 10px; right: 12px; z-index: 1; border: 0; background: none; font-size: 24px; line-height: 1; color: var(--mut); cursor: pointer; padding: 4px 8px; border-radius: 8px }
 .sheet .x:hover { background: color-mix(in srgb, var(--ink) 6%, transparent) }
 @media (max-width: 900px) { .sch.intro { min-height: 60vh } .sch.intro h1 { font-size: clamp(34px, 9vw, 48px) } }
+.shrow { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; max-width: 760px }
+.shrow input { flex: 1; min-width: 0; font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace }
+.shrow .muted { font-size: 12px; white-space: nowrap }

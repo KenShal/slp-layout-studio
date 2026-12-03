@@ -3,7 +3,7 @@
 // shared parts of the study (activities, routes, ratings…) are copied to every sibling whenever they change.
 // Studies nest: plan the whole site, then "plan inside" any activity, up to LEVELS deep.
 
-import { TYPES, typeOf, guessTypeCat } from './types.js?v=10';
+import { TYPES, typeOf, guessTypeCat } from './types.js?v=11';
 
 export const LEVELS = 3;
 const STEPS = [
