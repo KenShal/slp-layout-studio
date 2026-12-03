@@ -929,7 +929,7 @@ async function openMembers() {
 // ---------- start screen ----------
 const ICON_PLANT = `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--acc)"><rect x="6" y="14" width="52" height="38" rx="3"/><rect x="11" y="19" width="14" height="12" rx="1.5" fill="currentColor" fill-opacity=".18"/><rect x="29" y="19" width="24" height="12" rx="1.5"/><rect x="11" y="35" width="24" height="12" rx="1.5"/><rect x="39" y="35" width="14" height="12" rx="1.5" fill="currentColor" fill-opacity=".18"/><path d="M25 25h4M35 41h4"/></svg>`;
 const ago = iso => { if (!iso) return ''; const s = (Date.now() - new Date(iso)) / 1000; return s < 90 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : new Date(iso).toLocaleDateString(); };
-let signStep = { email: '', sent: false };
+let signStep = { email: '', sent: false, pw: false };
 async function showHome() {
   closeModal(); setMode('select');
   if (isCloud()) Sync.closeProject();
@@ -969,9 +969,29 @@ async function showHome() {
 }
 function renderSignIn() {
   const box = $('#signin'); if (!box) return;
+  if (signStep.pw) {
+    box.innerHTML = `<h2>Sign in with password</h2><p class="hint" style="margin:0">For accounts that have a password set.</p>
+      <label class="f" style="margin-top:14px"><span>Email</span><input type="email" id="pwEmail" autocomplete="username" maxlength="254" value="${esc(signStep.email)}"></label>
+      <label class="f"><span>Password</span><input type="password" id="pwPass" autocomplete="current-password" maxlength="200"></label>
+      <div class="row"><button class="btn pri" id="pwGo">Sign in</button></div>
+      <div id="siMsg" class="hint" style="margin-top:10px"></div><button class="btn ghost sm" id="pwBack" style="margin-top:8px">Use an email code instead</button>`;
+    const go = async () => {
+      const em = $('#pwEmail').value.trim().toLowerCase(), pw = $('#pwPass').value;
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em) || !pw) return ($('#siMsg').textContent = 'Enter your email and password.');
+      $('#pwGo').disabled = true; $('#siMsg').textContent = 'Signing in…';
+      const r = await Sync.signInPassword(em, pw); $('#pwPass').value = '';
+      if (r.error) { $('#pwGo').disabled = false; $('#siMsg').textContent = /rate|many/i.test(r.error) ? 'Too many attempts. Wait a minute and try again.' : 'Email or password is incorrect.'; return; }
+      signStep = { email: '', sent: false, pw: false }; showHome();
+    };
+    $('#pwGo').onclick = go; $('#pwPass').onkeydown = e => { if (e.key === 'Enter') go(); };
+    $('#pwBack').onclick = () => { signStep.pw = false; renderSignIn(); };
+    (signStep.email ? $('#pwPass') : $('#pwEmail')).focus();
+    return;
+  }
   if (!signStep.sent) {
     box.innerHTML = `<h2>Sign in or create an account</h2><p class="hint" style="margin:0">We'll email you a 6-digit code. No password to remember.</p>
-      <div class="row"><input type="email" id="siEmail" placeholder="you@company.com" autocomplete="email" maxlength="254" value="${esc(signStep.email)}"><button class="btn pri" id="siGo" style="flex:none">Continue</button></div><div id="siMsg" class="hint" style="margin-top:10px"></div>`;
+      <div class="row"><input type="email" id="siEmail" placeholder="you@company.com" autocomplete="email" maxlength="254" value="${esc(signStep.email)}"><button class="btn pri" id="siGo" style="flex:none">Continue</button></div><div id="siMsg" class="hint" style="margin-top:10px"></div><button class="btn ghost sm" id="siPw" style="margin-top:8px">Sign in with a password</button>`;
+    $('#siPw').onclick = () => { signStep.email = $('#siEmail').value.trim(); signStep.pw = true; renderSignIn(); };
     const go = async () => {
       const em = $('#siEmail').value.trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return ($('#siMsg').textContent = 'Enter a valid email address.');
       $('#siGo').disabled = true; $('#siMsg').textContent = 'Sending…';
@@ -990,7 +1010,7 @@ function renderSignIn() {
       $('#siVerify').disabled = true; $('#siMsg').textContent = 'Checking…';
       const r = await Sync.verifyCode(signStep.email, code);
       if (r.error) { $('#siVerify').disabled = false; $('#siMsg').textContent = 'That code did not work. Check it, or request a new one.'; return; }
-      signStep = { email: '', sent: false }; showHome();
+      signStep = { email: '', sent: false, pw: false }; showHome();
     };
     $('#siVerify').onclick = verify; $('#siCode').onkeydown = e => { if (e.key === 'Enter') verify(); }; $('#siCode').focus();
     $('#siBack').onclick = () => { signStep.sent = false; renderSignIn(); };

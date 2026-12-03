@@ -41,6 +41,10 @@ export async function verifyCode(addr, code) {
   if (error) ({ error } = await sb.auth.verifyOtp({ email: addr, token: code, type: 'signup' })); // first-time accounts
   return { error: msg(error) };
 }
+export async function signInPassword(addr, password) {
+  const { error } = await sb.auth.signInWithPassword({ email: addr, password });
+  return { error: msg(error) };
+}
 export async function signOut() { closeProject(); if (sb) await sb.auth.signOut(); user = null; }
 
 // ---------- projects ----------
