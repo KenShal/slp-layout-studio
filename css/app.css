@@ -318,3 +318,45 @@ label.chk.big { font-size: 15px; margin: 4px 0; padding: 6px 0 }
   #report .rp-checks { list-style: none; padding: 0; columns: 2 }
   #report .r-A, #report .r-E, #report .r-I, #report .r-O, #report .r-X { -webkit-print-color-adjust: exact; print-color-adjust: exact }
 }
+
+/* ---------- scroll story (home) ---------- */
+.cue { margin-top: 22px; border: 0; background: none; color: var(--acc); font: inherit; font-size: 15px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px }
+.cue::after { content: ""; width: 7px; height: 7px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(45deg) translateY(-2px); animation: bob 1.8s ease-in-out infinite }
+@keyframes bob { 50% { transform: rotate(45deg) translate(2px, 1px) } }
+.story { margin-top: 24px }
+.story-head { text-align: center; margin: 72px 0 0 } .story-head h2 { font-size: clamp(32px, 4.6vw, 52px); letter-spacing: -.035em; margin: 8px 0 0; line-height: 1.05 }
+.story-grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 56px; align-items: start }
+.story-stage { position: sticky; top: 96px }
+.st { position: relative; aspect-ratio: 100 / 64; background: var(--panel); border-radius: 22px; box-shadow: var(--shadow); overflow: hidden; --u: 6px;
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: calc(var(--u) * 5) calc(var(--u) * 5) }
+.sb { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(0,0,0,.16), 0 1px 3px rgba(0,0,0,.08); color: #1D1D1F; padding: 0 3px; will-change: left, top, width, height; transition: padding .4s }
+.sb b { font-size: clamp(9px, calc(var(--u) * 1.75), 15px); font-weight: 600; line-height: 1.12; letter-spacing: -.01em; transition: font-size .4s }
+.sb small { font-size: clamp(8px, calc(var(--u) * 1.4), 13px); opacity: .7; display: none }
+.story-stage[data-s="1"] .sb small { display: block }
+.story-stage[data-s="4"] .sb b { font-size: clamp(8px, calc(var(--u) * 1.35), 12px) }
+.story-stage[data-s="7"] .sb[data-id="A"] { align-items: flex-start; justify-content: flex-start; padding: calc(var(--u) * 1.4) calc(var(--u) * 1.8) }
+.story-stage[data-s="7"] .sb[data-id="A"] b { font-size: clamp(12px, calc(var(--u) * 2.2), 20px) }
+svg.sl { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
+svg.sl g { opacity: 0; transition: opacity .6s }
+.story-stage[data-s="2"] .gflow, .story-stage[data-s="3"] .grel, .story-stage[data-s="4"] .grel, .story-stage[data-s="7"] .gkid { opacity: 1 }
+.story-stage[data-s="5"] .grel, .story-stage[data-s="6"] .grel { opacity: .55 }
+.gflow line { stroke-dasharray: 2 1.1; animation: sflow 1.1s linear infinite; stroke-linecap: round }
+@keyframes sflow { to { stroke-dashoffset: -3.1 } }
+.sscore { display: inline-flex; align-items: baseline; gap: 10px; margin-top: 14px; padding: 10px 16px; background: var(--panel); border-radius: 14px; box-shadow: var(--shadow); opacity: 0; transform: translateY(8px); transition: opacity .5s, transform .5s }
+.sscore small { color: var(--mut) } .sscore b { font-size: 22px; letter-spacing: -.02em; font-variant-numeric: tabular-nums } .sscore span { color: var(--mut); font-size: 13px }
+.sscore em { font-style: normal; font-weight: 700; color: var(--ok); opacity: 0; transition: opacity .5s }
+.story-stage[data-s="2"] .sscore, .story-stage[data-s="3"] .sscore, .story-stage[data-s="4"] .sscore, .story-stage[data-s="5"] .sscore, .story-stage[data-s="6"] .sscore { opacity: 1; transform: none }
+.story-stage[data-s="6"] .sscore em { opacity: 1 }
+.story-text { padding: 18vh 0 8vh }
+.sch { min-height: 70vh; display: flex; flex-direction: column; justify-content: center; opacity: .22; transition: opacity .45s }
+.sch.on { opacity: 1 }
+.sch h3 { font-size: clamp(28px, 3.3vw, 40px); letter-spacing: -.03em; margin: 10px 0 12px; line-height: 1.08 }
+.sch p { font-size: 19px; color: var(--mut); line-height: 1.5; margin: 0 0 22px; max-width: 460px }
+.sch p b { color: var(--ink) } .sch .ra { color: #E53935 } .sch .rx { color: #8D6E63 }
+.sch .btn { align-self: flex-start }
+@media (max-width: 860px) {
+  .story-grid { grid-template-columns: 1fr; gap: 0 }
+  .story-stage { top: 62px; z-index: 1; background: var(--bg); padding: 8px 0 10px }
+  .sscore { margin-top: 8px; padding: 6px 12px } .sscore b { font-size: 17px }
+  .story-text { padding-top: 4vh } .sch { min-height: 56vh } .sch p { font-size: 17px }
+}

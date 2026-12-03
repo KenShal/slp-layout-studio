@@ -2,6 +2,7 @@
 import { importXlsx } from './xlsx-import.js';
 import * as Sync from './sync.js';
 import { createGuide, cleanStudy } from './guide.js';
+import { mountStory } from './story.js';
 
 // ---------- constants ----------
 const DEFAULT_CATS = [
@@ -934,6 +935,7 @@ async function openMembers() {
 // ---------- start screen ----------
 const ICON_PLANT = `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--acc)"><rect x="6" y="14" width="52" height="38" rx="3"/><rect x="11" y="19" width="14" height="12" rx="1.5" fill="currentColor" fill-opacity=".18"/><rect x="29" y="19" width="24" height="12" rx="1.5"/><rect x="11" y="35" width="24" height="12" rx="1.5"/><rect x="39" y="35" width="14" height="12" rx="1.5" fill="currentColor" fill-opacity=".18"/><path d="M25 25h4M35 41h4"/></svg>`;
 const ago = iso => { if (!iso) return ''; const s = (Date.now() - new Date(iso)) / 1000; return s < 90 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : new Date(iso).toLocaleDateString(); };
+const STORY_HTML = '<div class="story-head" id="storyHead"><span class="eyebrow">How SLP works</span><h2>Watch a factory plan itself.</h2></div><section class="story" id="story"></section>';
 let signStep = { email: '', sent: false, pw: false };
 async function showHome() {
   closeModal(); setMode('select'); Guide.close(); Guide.reset();
@@ -951,7 +953,9 @@ async function showHome() {
         <div class="ctas"><button class="btn pri lg" id="hLearn">Start the free SLP course</button></div>
         ${Sync.enabled ? `<div class="signin" id="signin"></div>` : ''}
         <div class="sandbox"><button class="btn ghost" id="hTry">${hasSandbox ? 'Continue in this browser' : 'Try it without an account'} →</button></div>
+        <button class="cue" id="hCue">See how it works</button>
       </section>
+      ${STORY_HTML}
       <div class="features">
         <div class="feature"><span class="num">01</span><b>Learn step by step</b><p>Ten guided steps, from what you make to a printed recommendation. Plan the site, then plan inside each area.</p></div>
         <div class="feature"><span class="num">02</span><b>Rate relationships</b><p>Mark which areas must be close — A, E, I, O, U or X — exactly as Muther's SLP method teaches.</p></div>
@@ -961,11 +965,14 @@ async function showHome() {
       <p class="foot">Your projects are private to the people you invite.</p>`;
     $('#hTry').onclick = openLocal;
     $('#hLearn').onclick = startCourse;
+    $('#hCue').onclick = () => $('#storyHead').scrollIntoView({ behavior: 'smooth' });
+    mountStory($('#story'), { onStart: startCourse });
     if (Sync.enabled) renderSignIn();
     return;
   }
   body.innerHTML = `<div class="sechead"><h2>Your projects</h2><span class="sp"></span><button class="btn" id="hLearn">Learn SLP with the demo plant</button></div><div class="projects" id="plist"><div class="hint">Loading…</div></div>
-    <div class="sandbox">${hasSandbox ? '<button class="btn ghost" id="hTry">Open the sandbox saved in this browser →</button>' : ''}</div>`;
+    <div class="sandbox">${hasSandbox ? '<button class="btn ghost" id="hTry">Open the sandbox saved in this browser →</button>' : ''}</div>${STORY_HTML}`;
+  mountStory($('#story'), { onStart: startCourse, startLabel: 'Open the guided course' });
   if ($('#hTry')) $('#hTry').onclick = openLocal;
   $('#hLearn').onclick = startCourse;
   const list = await Sync.listProjects();
