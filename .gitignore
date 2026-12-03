@@ -1,0 +1,4 @@
+node_modules/
+*.xlsx
+*.bak*
+.DS_Store
