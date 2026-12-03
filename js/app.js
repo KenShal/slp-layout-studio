@@ -1,16 +1,16 @@
-// SLP Layout Studio — 2D plant layout editor with Systematic Layout Planning tools.
+// SLP Studio — plan factory layouts with Systematic Layout Planning. Projects, roles and live saving via Supabase.
 import { importXlsx } from './xlsx-import.js';
 import * as Sync from './sync.js';
 
 // ---------- constants ----------
 const DEFAULT_CATS = [
-  ['Production', '#5B8DEF'], ['Assembly', '#7C6CF2'], ['Testing', '#9E9E9E'], ['Storage', '#F2A541'], ['Logistics', '#E3C54A'],
-  ['Office', '#4DB6AC'], ['Utilities', '#EF6C57'], ['Aisle', '#F5E66B'], ['Quality', '#66BB6A'], ['Amenities', '#BA68C8'],
-  ['Future', '#CFD8DC'], ['Other', '#B0BEC5'],
+  ['Production', '#A9C8F8'], ['Assembly', '#C6B9F6'], ['Testing', '#D1D1D6'], ['Storage', '#F8D3A0'], ['Logistics', '#F5E39B'],
+  ['Office', '#A9E2D7'], ['Utilities', '#F6B3A6'], ['Aisle', '#F3EEC0'], ['Quality', '#B7E4BB'], ['Amenities', '#E4C0F0'],
+  ['Future', '#E5E5EA'], ['Other', '#D6DBE1'],
 ].map(([name, color]) => ({ name, color }));
 const REL = { A: { w: 16, c: '#E53935', n: 4 }, E: { w: 8, c: '#FB8C00', n: 3 }, I: { w: 4, c: '#43A047', n: 2 }, O: { w: 2, c: '#1E88E5', n: 1 }, U: { w: 0, c: '#999', n: 0 }, X: { w: -16, c: '#6D4C41', n: 1 } };
 const REL_ORDER = ['', 'A', 'E', 'I', 'O', 'U', 'X'];
-const STORE = 'slp-studio-v2';
+const STORE = 'slp-studio-sandbox', LEGACY = 'slp-studio-v2', LAST = 'slp-last-project';
 const NSV = 'http://www.w3.org/2000/svg';
 
 const $ = s => document.querySelector(s);
@@ -90,7 +90,7 @@ function normalize(p) {
 }
 const newLayout = (name, w, h) => ({ id: uid(), name, w, h, snap: 0.5, spaces: [], labels: [], lines: [], rel: {} });
 
-let P, SEED = null;
+let P, WS = null; // WS = { kind: 'local' } (this browser) or { kind: 'cloud', id, name }
 const L = () => P.layouts[P.active];
 const catOf = name => P.categories.find(c => c.name === name);
 const spaceColor = s => (P.colorMode === 'category' && s.name && catOf(s.cat)) ? catOf(s.cat).color : (s.fill || '#FFFFFF');
@@ -102,13 +102,22 @@ const layer = { grid: true, names: true, sizes: true, labels: true, dims: true, 
 let showRel = false, mode = 'select', drag = null, spaceDown = false, focusName = false;
 const hist = [], fut = [];
 let saveT;
-const ROLE = () => Sync.role(); // 'local' | 'viewer' | 'editor' | 'admin'
-const canEdit = () => ['local', 'editor', 'admin'].includes(ROLE());
-const canAdmin = () => ['local', 'admin'].includes(ROLE());
+const ROLE = () => WS?.kind === 'local' ? 'local' : Sync.role(); // local | none | viewer | editor | admin | owner
+const canEdit = () => ['local', 'owner', 'admin', 'editor'].includes(ROLE());
+const canAdmin = () => ['local', 'owner', 'admin'].includes(ROLE());
+const canOwner = () => ['local', 'owner'].includes(ROLE());
+const isCloud = () => WS?.kind === 'cloud';
+const prefKey = () => 'slp-pref-' + (isCloud() ? WS.id : 'sandbox');
+const lsGet = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
 
 function persist() {
   clearTimeout(saveT);
-  saveT = setTimeout(() => { try { localStorage.setItem(STORE, JSON.stringify(P)); } catch (e) { } Sync.push(P); }, 400);
+  saveT = setTimeout(() => {
+    if (!WS) return;
+    lsSet(prefKey(), { colorMode: P.colorMode, active: P.active });
+    if (WS.kind === 'local') lsSet(STORE, P); else Sync.push(P);
+  }, 400);
 }
 function snapshot() { if (!canEdit()) return; hist.push(JSON.stringify(P)); if (hist.length > 120) hist.shift(); fut.length = 0; updUndo(); }
 function undo() { if (!hist.length) return; fut.push(JSON.stringify(P)); P = normalize(JSON.parse(hist.pop())); afterLoad(); }
@@ -469,6 +478,12 @@ function wireProps(items) {
 }
 function fitLabelBox(o) { const fs = o.fs || Math.min(o.h * 0.7, 1.2); const c = { x: o.x + o.w / 2, y: o.y + o.h / 2 }; o.w = r2(Math.max(1, o.text.length * fs * 0.6)); o.h = r2(fs * 1.5); o.x = r2(c.x - o.w / 2); o.y = r2(c.y - o.h / 2); }
 function renderHeaderState() {
+  if (!P) return;
+  $('#projName').textContent = WS?.kind === 'cloud' ? WS.name : 'Sandbox';
+  $('#addLayout').disabled = !canEdit();
+  const fs = $('#fileSel'), off = { newBlank: !canEdit(), copy: !canEdit(), delLayout: !canAdmin(), xlsx: !canEdit(), import: !canEdit(),
+    members: !isCloud(), renameProject: !isCloud() || !canAdmin(), deleteProject: !isCloud() || !canOwner() };
+  for (const o of fs.options) if (o.value in off) o.disabled = off[o.value];
   $('#flowBtn').classList.toggle('on', showRel);
   $('#colorMode').value = P.colorMode;
   for (const [m, id] of [['box', '#toolBox'], ['arrow', '#toolArrow'], ['text', '#toolText'], ['select', '#toolSel']]) $(id).classList.toggle('on', mode === m);
@@ -644,6 +659,7 @@ svg.addEventListener('dblclick', e => {
   if (it.kind === 'label') askText('Edit text', 'Text', it.o.text, 200).then(t => { if (t !== null && t.trim()) { snapshot(); it.o.text = t.trim(); fitLabelBox(it.o); persist(); renderAll(); } });
 });
 function setMode(m) {
+  if (!P) { mode = 'select'; return; }
   if (m !== 'select' && !canEdit()) { toast('Sign in as an editor to change the layout'); return; }
   mode = m; stage.dataset.mode = m; renderHeaderState();
   if (m === 'box') toast('Drag on the floor to draw a box'); if (m === 'arrow') toast('Drag from start to end · hold Shift for straight'); if (m === 'text') toast('Click where the text should go');
@@ -651,7 +667,7 @@ function setMode(m) {
 
 // ---------- keyboard ----------
 document.addEventListener('keydown', e => {
-  if ($('#dlg').classList.contains('on')) return;
+  if (!P || $("#dlg").classList.contains("on")) return;
   if (e.target.matches('input,textarea,select') || $('#modal').classList.contains('on')) { if (e.key === 'Escape' && $('#modal').classList.contains('on')) closeModal(); return; }
   if (e.key === ' ') { spaceDown = true; e.preventDefault(); return; }
   const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
@@ -682,7 +698,7 @@ document.addEventListener('keyup', e => { if (e.key === ' ') spaceDown = false; 
 
 // ---------- modal helpers ----------
 function openModal(title, html) { $('#mTitle').textContent = title; $('#mBody').innerHTML = html; $('#modal').classList.add('on'); }
-function closeModal() { $('#modal').classList.remove('on'); renderAll(); }
+function closeModal() { $('#modal').classList.remove('on'); if (P) renderAll(); }
 $('#mClose').onclick = closeModal;
 $('#modal').addEventListener('pointerdown', e => { if (e.target.id === 'modal') closeModal(); });
 
@@ -763,9 +779,22 @@ function svgString() {
 function withPrintZoom(fn) { const v = V(), old = { ...v }; v.k = 10; renderObjects(); drawGrid(); const r = fn(); Object.assign(v, old); applyView(); renderObjects(); return r; }
 async function onFile(v) {
   const l = L(), base = l.name.replace(/[^\w-]+/g, '_');
-  if (v === 'xlsx') return $('#xlsxIn').click();
-  if (v === 'json') return download('slp-project.json', JSON.stringify(P, null, 1), 'application/json');
-  if (v === 'import') return $('#fileIn').click();
+  if (v === 'members') return isCloud() ? openMembers() : toast('Sign in and create a project to share it with your team');
+  if (v === 'renameProject') {
+    if (!isCloud() || !canAdmin()) return toast('Only owners and admins can rename the project');
+    const n = await askText('Rename project', 'Project name', WS.name, 80); if (!n || !n.trim()) return;
+    const r = await Sync.renameProject(n.trim()); if (r.error) return toast(r.error, 5000); WS.name = n.trim(); renderHeaderState(); return;
+  }
+  if (v === 'deleteProject') {
+    if (!isCloud() || !canOwner()) return toast('Only the owner can delete this project');
+    const r = await dialog('Delete project', [{ type: 'note', label: `This permanently deletes "${WS.name}" with all ${P.layouts.length} layouts and its member list, for everyone. It cannot be undone. Type the project name to confirm.` }, { label: 'Project name', value: '' }], 'Delete forever', true);
+    if (!r) return; if (r[0].trim() !== WS.name) return toast('The name did not match, so nothing was deleted', 4000);
+    const res = await Sync.deleteProject(); if (res.error) return toast(res.error, 5000);
+    try { localStorage.removeItem(LAST); } catch (e) { } toast('Project deleted'); return showHome();
+  }
+  if (v === 'xlsx') { if (!canEdit()) return toast('Viewers cannot import'); pendingNew = null; return $('#xlsxIn').click(); }
+  if (v === 'json') return download(base.replace(/_.*/, '') + '-project.json', JSON.stringify({ ...P, name: WS?.name }, null, 1), 'application/json');
+  if (v === 'import') { if (!canEdit()) return toast('Viewers cannot import'); return $('#fileIn').click(); }
   if (v === 'csv') {
     const rows = [['Name', 'Category', 'X (m)', 'Y (m)', 'Width (m)', 'Depth (m)', 'Size', 'Area (m2)', 'Locked', 'Notes']]
       .concat(l.spaces.filter(s => s.name).map(s => [s.name, s.cat, s.x, s.y, s.w, s.h, `${fmt(s.w)} x ${fmt(s.h)}`, r2(s.w * s.h), s.locked ? 'yes' : '', s.note]));
@@ -778,7 +807,7 @@ async function onFile(v) {
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s); return;
   }
   if (v === 'newBlank') {
-    if (!canEdit()) return;
+    if (!canEdit()) return toast('Viewers cannot add layouts');
     const r = await dialog('New blank layout', [{ label: 'Name', value: 'New layout', max: 80 }, { label: 'Site width (m)', value: '100', type: 'number' }, { label: 'Site depth (m)', value: '60', type: 'number' }], 'Create'); if (!r) return;
     const w = Math.min(5000, parseFloat(r[1])), h = Math.min(5000, parseFloat(r[2])); if (!(w > 0 && h > 0)) return toast('Width and depth must be above 0');
     snapshot(); P.layouts.push(newLayout(cStr(r[0], 80).trim() || 'New layout', w, h)); P.active = P.layouts.length - 1; sel.clear(); persist(); renderAll(); return;
@@ -792,33 +821,38 @@ async function onFile(v) {
     P.layouts.push(n); P.active = P.layouts.length - 1; sel.clear(); persist(); renderAll(); toast('Copied as a new option'); return;
   }
   if (v === 'delLayout') {
-    if (!canEdit()) return; if (P.layouts.length < 2) return toast('This is the only layout');
-    if (!(await sure(`Delete the layout "${l.name}"? You can undo this with Ctrl+Z until you reload.`, 'Delete layout'))) return;
+    if (!canAdmin()) return toast('Only the project owner and admins can delete layouts'); if (P.layouts.length < 2) return toast('This is the only layout');
+    if (!(await sure(isCloud() ? `Delete the layout "${l.name}" for everyone in this project? A copy is kept in the project history.` : `Delete the layout "${l.name}"? You can undo this with Ctrl+Z until you reload.`, 'Delete layout'))) return;
     snapshot(); P.layouts.splice(P.active, 1); P.active = Math.max(0, P.active - 1); sel.clear(); persist(); renderAll(); return;
-  }
-  if (v === 'reset') {
-    if (!canEdit() || !SEED) return;
-    if (!(await sure('Replace ALL layouts with the original Excel layouts? Save a project file first to keep your work.', 'Replace all'))) return;
-    snapshot(); const cats = P.categories; P = blankProject(SEED); P.categories = cats; sel.clear(); for (const k in view) delete view[k]; afterLoad(); toast('Original layouts restored');
   }
 }
 $('#fileSel').onchange = e => { const v = e.target.value; e.target.value = ''; if (v) onFile(v); };
 $('#xlsxIn').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  if (!canEdit()) return toast('Sign in as an editor to import');
+  const after = pendingNew; pendingNew = null;
+  if (!canEdit() && !after) return toast('Viewers cannot import');
   toast('Reading ' + f.name + '…', 6000);
   try {
     const sheets = await importXlsx(f);
-    if (!sheets.length) { toast('No boxes or arrows found in that file. Draw the layout with Excel shapes or coloured cells, or start a blank layout.', 6000); return; }
+    if (!sheets.length) { toast('No boxes or arrows found in that file. Draw the layout with Excel shapes or coloured cells, or start with an empty site.', 6000); if (after) after(null); return; }
+    if (after) return after(sheets);
     snapshot(); const first = P.layouts.length;
     for (const s of sheets) P.layouts.push(layoutFromSheet(s, s.sheet));
     P.active = first; sel.clear(); persist(); renderAll();
     toast(`Imported ${sheets.length} layout(s): ${sheets.map(s => `${s.sheet} (${s.spaces.length} boxes, ${s.lines.length} arrows)`).join(', ')}`, 6000);
-  } catch (err) { console.error(err); toast('Could not read that file as an Excel layout (' + err.message + ')', 6000); }
+  } catch (err) { console.error(err); toast('Could not read that file as an Excel layout (' + err.message + ')', 6000); if (after) after(null); }
 };
 $('#fileIn').onchange = e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  f.text().then(t => { try { const j = JSON.parse(t); if (!j.layouts) throw 0; snapshot(); P = normalize(j); sel.clear(); afterLoad(); toast('Project opened'); } catch (err) { toast('That file is not an SLP project.', 5000); } });
+  f.text().then(t => {
+    try {
+      const j = normalize(JSON.parse(t)); snapshot();
+      const first = P.layouts.length;
+      for (const l of j.layouts) { l.id = uid(); P.layouts.push(l); } // added as new tabs; nothing existing is replaced
+      for (const c of j.categories) if (!catOf(c.name) && canAdmin()) P.categories.push(c);
+      P.active = first; sel.clear(); afterLoad(); toast(`Added ${j.layouts.length} layout(s) from the file`);
+    } catch (err) { toast('That file is not an SLP project.', 5000); }
+  });
 };
 $('#layers').onchange = e => {
   const v = e.target.value; e.target.value = ''; if (!v) return; layer[v] = !layer[v];
@@ -845,54 +879,192 @@ $('#list').ondblclick = e => { const it = e.target.closest('.it'); if (it && can
 new ResizeObserver(() => { if (P) { applyView(); } }).observe(stage);
 
 // ---------- sync / auth wiring ----------
+let pendingNew = null; // callback for "new project from Excel"
 function applyRemote(project) { // a newer copy arrived from the shared database
-  const activeId = P ? L().id : null;
-  P = normalize(project);
+  if (!P || !isCloud()) return;
+  const activeId = L().id;
+  if (project.name) WS.name = project.name;
+  P = normalize({ ...project, categories: project.categories || P.categories, colorMode: P.colorMode, active: P.active });
   const i = P.layouts.findIndex(l => l.id === activeId); if (i >= 0) P.active = i;
   const ids = allIds(); sel = new Set([...sel].filter(id => ids.has(id)));
-  try { localStorage.setItem(STORE, JSON.stringify(P)); } catch (e) { }
   renderAll();
 }
 function renderAuth() {
   const st = Sync.status(), box = $('#auth');
-  if (!st.enabled) { box.innerHTML = '<span class="badge" title="Shared editing is not configured; work is saved in this browser only">Local only</span>'; return; }
-  if (!st.user) { box.innerHTML = `<span class="badge">View only</span><button class="btn pri" id="signIn">Sign in to edit</button>`; $('#signIn').onclick = signInDialog; return; }
-  box.innerHTML = `<span class="badge ${st.online ? 'ok' : ''}" title="${esc(st.user)}">${st.saving ? 'Saving…' : st.online ? 'Saved · ' : 'Offline · '}${esc(st.role)}</span><button class="btn" id="signOut" title="${esc(st.user)}">Sign out</button>${st.role === 'admin' ? '<button class="btn" id="editorsBtn">Editors</button>' : ''}`;
-  $('#signOut').onclick = () => Sync.signOut();
-  if ($('#editorsBtn')) $('#editorsBtn').onclick = openEditors;
+  if (!WS) return;
+  if (!isCloud()) {
+    box.innerHTML = `<span class="badge plain" title="Saved in this browser only">This browser</span>${Sync.enabled ? '<button class="btn pri sm" id="goSign">Sign in to save &amp; share</button>' : ''}`;
+    if ($('#goSign')) $('#goSign').onclick = showHome; return;
+  }
+  const state = st.saving ? ['busy', 'Saving…'] : st.online ? ['ok', 'Saved'] : ['', 'Offline'];
+  box.innerHTML = `<span class="badge ${state[0]}">${state[1]}</span><span class="role">${esc(st.role)}</span><button class="btn sm" id="shareBtn">Share</button>`;
+  $('#shareBtn').onclick = openMembers;
 }
-function signInDialog() {
-  openModal('Sign in to edit', `<div class="hint" style="margin-bottom:10px">Enter your work email. You'll get a sign-in link; open it on this device. Only emails an admin has added can edit; everyone else can still view.</div>
-    <div class="row" style="max-width:460px"><input type="text" id="siEmail" placeholder="name@company.com" autocomplete="email"><button class="btn pri" id="siGo" style="flex:none">Send link</button></div><div id="siMsg" class="hint" style="margin-top:8px"></div>`);
-  $('#siEmail').focus();
-  const go = async () => { const em = $('#siEmail').value.trim(); if (!/^\S+@\S+\.\S+$/.test(em)) return ($('#siMsg').textContent = 'Enter a valid email.');
-    $('#siMsg').textContent = 'Sending…'; const r = await Sync.signIn(em); $('#siMsg').textContent = r.error ? 'Could not send: ' + r.error : 'Link sent to ' + em + '. Check your inbox (and spam).'; };
-  $('#siGo').onclick = go; $('#siEmail').onkeydown = e => { if (e.key === 'Enter') go(); };
+const ROLE_HELP = { owner: 'Everything, including deleting the project', admin: 'Edit, delete layouts, manage categories and members', editor: 'Edit layouts', viewer: 'View only' };
+async function openMembers() {
+  if (!isCloud()) return;
+  const list = await Sync.listMembers(), me = Sync.email(), admin = canAdmin(), owner = canOwner();
+  const roles = owner ? ['owner', 'admin', 'editor', 'viewer'] : ['admin', 'editor', 'viewer'];
+  const rows = list.map(r => {
+    const editable = admin && (r.role !== 'owner' || owner) && r.email !== me;
+    const sel = editable ? `<select class="mr" data-em="${esc(r.email)}">${roles.map(x => `<option ${x === r.role ? 'selected' : ''}>${x}</option>`).join('')}</select>` : `<span class="role" style="margin:0">${esc(r.role)}</span>`;
+    const btn = editable ? `<button class="btn sm danger" data-del="${esc(r.email)}">Remove</button>` : (r.email === me && r.role !== 'owner' ? `<button class="btn sm" data-leave="1">Leave</button>` : '');
+    return `<tr><td>${esc(r.email)}${r.email === me ? ' <span class="muted">(you)</span>' : ''}</td><td>${sel}</td><td style="text-align:right">${btn}</td></tr>`;
+  }).join('');
+  openModal('Members of ' + WS.name, `<p class="hint" style="margin:0 0 12px">This project is private. Only the people below can open it. ${Object.entries(ROLE_HELP).map(([k, v]) => `<b>${k}</b>: ${v.toLowerCase()}`).join(' · ')}.</p>
+    <table class="list"><tr><th>Email</th><th style="width:140px">Role</th><th></th></tr>${rows}</table>
+    ${admin ? `<h3 class="sub">Invite someone</h3><div class="row" style="max-width:560px"><input type="email" id="mEmail" placeholder="colleague@company.com" maxlength="254"><select id="mRole" style="flex:none;width:120px">${roles.filter(x => x !== 'owner').map(x => `<option ${x === 'editor' ? 'selected' : ''}>${x}</option>`).join('')}</select><button class="btn pri" id="mAdd" style="flex:none">Invite</button></div>
+    <p class="hint">They sign in at this site with that email and the project appears in their list.</p>` : ''}<div id="mMsg" class="hint" style="margin-top:8px;color:var(--danger)"></div>`);
+  const msg = t => $('#mMsg').textContent = t || '';
+  if ($('#mAdd')) {
+    const add = async () => { const em = $('#mEmail').value.trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return msg('Enter a valid email.'); const r = await Sync.addMember(em, $('#mRole').value); r.error ? msg(/duplicate/i.test(r.error) ? 'That person is already a member.' : r.error) : openMembers(); };
+    $('#mAdd').onclick = add; $('#mEmail').onkeydown = e => { if (e.key === 'Enter') add(); };
+  }
+  $('#mBody').querySelectorAll('.mr').forEach(s => s.onchange = async () => { const r = await Sync.setMemberRole(s.dataset.em, s.value); r.error ? msg(r.error) : openMembers(); });
+  $('#mBody').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!(await sure(`Remove ${b.dataset.del} from this project?`, 'Remove'))) return; const r = await Sync.removeMember(b.dataset.del); r.error ? msg(r.error) : openMembers(); });
+  const lv = $('#mBody').querySelector('[data-leave]');
+  if (lv) lv.onclick = async () => { if (!(await sure(`Leave "${WS.name}"? You will lose access until someone invites you again.`, 'Leave'))) return; const r = await Sync.removeMember(me); if (r.error) return msg(r.error); closeModal(); showHome(); };
 }
-async function openEditors() {
-  const list = await Sync.listEditors();
-  const rows = list.map(r => `<tr><td>${esc(r.email)}</td><td><select data-em="${esc(r.email)}" class="er"><option ${r.role === 'editor' ? 'selected' : ''}>editor</option><option ${r.role === 'admin' ? 'selected' : ''}>admin</option></select></td><td><button class="btn sm danger" data-del="${esc(r.email)}">Remove</button></td></tr>`).join('');
-  openModal('Who can edit', `<div class="hint" style="margin-bottom:10px">Anyone with the link can view. These people can sign in and edit. <b>Admins</b> can also manage categories and this list.</div>
-    <table class="list"><tr><th>Email</th><th>Role</th><th></th></tr>${rows}</table>
-    <div class="row" style="margin-top:10px;max-width:520px"><input type="text" id="edEmail" placeholder="colleague@company.com"><select id="edRole" style="flex:none;width:100px"><option>editor</option><option>admin</option></select><button class="btn pri" id="edAdd" style="flex:none">Add</button></div><div id="edMsg" class="hint" style="margin-top:6px"></div>`);
-  const msg = t => $('#edMsg').textContent = t;
-  $('#edAdd').onclick = async () => { const em = $('#edEmail').value.trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(em)) return msg('Enter a valid email.'); const r = await Sync.upsertEditor(em, $('#edRole').value); r.error ? msg(r.error) : openEditors(); };
-  $('#mBody').querySelectorAll('.er').forEach(s => s.onchange = async () => { const r = await Sync.upsertEditor(s.dataset.em, s.value); if (r.error) msg(r.error); });
-  $('#mBody').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!(await sure('Remove ' + b.dataset.del + ' as an editor?', 'Remove'))) return; const r = await Sync.removeEditor(b.dataset.del); r.error ? msg(r.error) : openEditors(); });
+
+// ---------- start screen ----------
+const ICON_PLANT = `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--acc)"><rect x="6" y="14" width="52" height="38" rx="3"/><rect x="11" y="19" width="14" height="12" rx="1.5" fill="currentColor" fill-opacity=".18"/><rect x="29" y="19" width="24" height="12" rx="1.5"/><rect x="11" y="35" width="24" height="12" rx="1.5"/><rect x="39" y="35" width="14" height="12" rx="1.5" fill="currentColor" fill-opacity=".18"/><path d="M25 25h4M35 41h4"/></svg>`;
+const ago = iso => { if (!iso) return ''; const s = (Date.now() - new Date(iso)) / 1000; return s < 90 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : new Date(iso).toLocaleDateString(); };
+let signStep = { email: '', sent: false };
+async function showHome() {
+  closeModal(); setMode('select');
+  if (isCloud()) Sync.closeProject();
+  WS = null; P = null;
+  $('#app').hidden = true; $('#home').hidden = false; document.title = 'SLP Studio — plan a better factory layout';
+  const st = Sync.status(), nav = $('#homeAuth'), body = $('#homeBody');
+  nav.innerHTML = st.user ? `<span class="muted" style="font-size:13px">${esc(st.user)}</span><button class="btn sm" id="hOut">Sign out</button>` : '';
+  if ($('#hOut')) $('#hOut').onclick = async () => { await Sync.signOut(); showHome(); };
+  const hasSandbox = !!lsGet(STORE);
+  if (!st.user) {
+    body.innerHTML = `<section class="hero">
+        <h1>Plan a better factory.<br><em>One step at a time.</em></h1>
+        <p>Draw your plant to scale, rate how departments relate, and see material flow improve — using Systematic Layout Planning, the method industrial engineers trust.</p>
+        ${Sync.enabled ? `<div class="signin" id="signin"></div>` : ''}
+        <div class="sandbox"><button class="btn ${Sync.enabled ? 'ghost' : 'pri lg'}" id="hTry">${hasSandbox ? 'Continue in this browser' : 'Try it without an account'} →</button></div>
+      </section>
+      <div class="features">
+        <div class="feature"><span class="num">01</span><b>Draw to scale</b><p>Boxes show their size as you draw. Rulers, snapping and a resizable site keep every metre honest.</p></div>
+        <div class="feature"><span class="num">02</span><b>Rate relationships</b><p>Mark which areas must be close — A, E, I, O, U or X — exactly as Muther's SLP method teaches.</p></div>
+        <div class="feature"><span class="num">03</span><b>Score the flow</b><p>Every move updates a flow score, so you can compare layout options with numbers, not opinions.</p></div>
+        <div class="feature"><span class="num">04</span><b>Plan together</b><p>Private projects with owners, admins, editors and viewers. Changes appear for everyone live.</p></div>
+      </div>
+      <p class="foot">Your projects are private to the people you invite.</p>`;
+    $('#hTry').onclick = openLocal;
+    if (Sync.enabled) renderSignIn();
+    return;
+  }
+  body.innerHTML = `<div class="sechead"><h2>Your projects</h2><span class="sp"></span></div><div class="projects" id="plist"><div class="hint">Loading…</div></div>
+    <div class="sandbox">${hasSandbox ? '<button class="btn ghost" id="hTry">Open the sandbox saved in this browser →</button>' : ''}</div>`;
+  if ($('#hTry')) $('#hTry').onclick = openLocal;
+  const list = await Sync.listProjects();
+  if (!$('#plist')) return;
+  $('#plist').innerHTML = `<button class="pcard new" id="pNew">＋ New project</button>` + list.map(p =>
+    `<button class="pcard" data-id="${esc(p.id)}"><div class="thumb">${ICON_PLANT}</div><div class="meta"><b>${esc(p.name)}</b><span>${ago(p.updated)}</span><span class="role">${esc(p.role)}</span></div></button>`).join('');
+  $('#pNew').onclick = newProjectFlow;
+  $('#plist').querySelectorAll('[data-id]').forEach(b => b.onclick = () => openCloud(b.dataset.id));
+}
+function renderSignIn() {
+  const box = $('#signin'); if (!box) return;
+  if (!signStep.sent) {
+    box.innerHTML = `<h2>Sign in or create an account</h2><p class="hint" style="margin:0">We'll email you a 6-digit code. No password to remember.</p>
+      <div class="row"><input type="email" id="siEmail" placeholder="you@company.com" autocomplete="email" maxlength="254" value="${esc(signStep.email)}"><button class="btn pri" id="siGo" style="flex:none">Continue</button></div><div id="siMsg" class="hint" style="margin-top:10px"></div>`;
+    const go = async () => {
+      const em = $('#siEmail').value.trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return ($('#siMsg').textContent = 'Enter a valid email address.');
+      $('#siGo').disabled = true; $('#siMsg').textContent = 'Sending…';
+      const r = await Sync.sendCode(em);
+      if (r.error) { $('#siGo').disabled = false; $('#siMsg').textContent = /rate limit/i.test(r.error) ? 'Too many emails were sent recently. Please try again in a little while.' : 'Could not send: ' + r.error; return; }
+      signStep = { email: em, sent: true }; renderSignIn();
+    };
+    $('#siGo').onclick = go; $('#siEmail').onkeydown = e => { if (e.key === 'Enter') go(); }; $('#siEmail').focus();
+  } else {
+    box.innerHTML = `<h2>Check your email</h2><p class="hint" style="margin:0">We sent a code to <b>${esc(signStep.email)}</b>. Enter it below — or open the link in that email in this same browser.</p>
+      <div class="row"><input type="text" id="siCode" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="••••••"></div>
+      <div class="row"><button class="btn pri" id="siVerify">Sign in</button></div>
+      <div id="siMsg" class="hint" style="margin-top:10px"></div><button class="btn ghost sm" id="siBack" style="margin-top:8px">Use a different email</button>`;
+    const verify = async () => {
+      const code = $('#siCode').value.replace(/\D/g, ''); if (code.length < 6) return ($('#siMsg').textContent = 'Enter the code from the email.');
+      $('#siVerify').disabled = true; $('#siMsg').textContent = 'Checking…';
+      const r = await Sync.verifyCode(signStep.email, code);
+      if (r.error) { $('#siVerify').disabled = false; $('#siMsg').textContent = 'That code did not work. Check it, or request a new one.'; return; }
+      signStep = { email: '', sent: false }; showHome();
+    };
+    $('#siVerify').onclick = verify; $('#siCode').onkeydown = e => { if (e.key === 'Enter') verify(); }; $('#siCode').focus();
+    $('#siBack').onclick = () => { signStep.sent = false; renderSignIn(); };
+  }
+}
+
+// ---------- opening projects ----------
+function resetEditorState() { sel.clear(); hist.length = 0; fut.length = 0; for (const k in view) delete view[k]; showRel = false; mode = 'select'; }
+function enterEditor(project) {
+  resetEditorState();
+  const pref = lsGet(prefKey()) || {};
+  P = normalize({ ...project, colorMode: pref.colorMode || project.colorMode, active: pref.active ?? project.active });
+  $('#home').hidden = true; $('#app').hidden = false;
+  document.title = (WS.kind === 'cloud' ? WS.name : 'Sandbox') + ' — SLP Studio';
+  renderAll(); renderAuth();
+}
+async function openLocal() {
+  WS = { kind: 'local', name: 'Sandbox' };
+  let data = lsGet(STORE) || lsGet(LEGACY);
+  if (!data) data = await demoProject();
+  enterEditor(data); persist();
+}
+async function openCloud(id) {
+  toast('Opening…', 1500);
+  const r = await Sync.openProject(id);
+  if (r.error) { toast(r.error, 5000); return showHome(); }
+  WS = { kind: 'cloud', id, name: r.project.name };
+  lsSet(LAST, id);
+  const fresh = !r.project.layouts.length;
+  enterEditor({ ...r.project, categories: r.project.categories || undefined });
+  if ((fresh && canEdit()) || (!r.project.categories && canAdmin())) persist(); // save the starter layout / default categories
+  return true;
+}
+async function demoProject() {
+  try { const r = await fetch('data/demo-factory.json'); if (r.ok) return await r.json(); } catch (e) { }
+  return { layouts: [newLayout('Layout 1', 100, 60)] };
+}
+async function newProjectFlow() {
+  const hasSandbox = !!lsGet(STORE);
+  const starts = ['Empty site', 'Demo factory (learn by example)', 'Excel layout file (.xlsx)'].concat(hasSandbox ? ['My sandbox in this browser'] : []);
+  const r = await dialog('New project', [{ label: 'Project name', value: '', max: 80 }, { label: 'Start with', type: 'select', options: starts, value: starts[0] }], 'Create');
+  if (!r) return; const name = cStr(r[0], 80).trim(); if (!name) return toast('Give the project a name');
+  let content = null;
+  if (r[1] === starts[0]) {
+    const d = await dialog('Site size', [{ label: 'Width (m)', value: '100', type: 'number' }, { label: 'Depth (m)', value: '60', type: 'number' }], 'Create project');
+    if (!d) return; const w = Math.min(5000, parseFloat(d[0])), h = Math.min(5000, parseFloat(d[1])); if (!(w > 0 && h > 0)) return toast('Width and depth must be above 0');
+    content = { layouts: [newLayout('Layout 1', w, h)] };
+  } else if (r[1] === starts[1]) content = await demoProject();
+  else if (r[1] === starts[3]) content = normalize(lsGet(STORE));
+  else {
+    const sheets = await new Promise(res => { pendingNew = res; $('#xlsxIn').click(); setTimeout(() => window.addEventListener('focus', () => setTimeout(() => { if (pendingNew === res) { pendingNew = null; res(null); } }, 800), { once: true }), 0); });
+    if (!sheets) return;
+    content = { layouts: sheets.map(s => layoutFromSheet(s, s.sheet)) };
+  }
+  const c = await Sync.createProject(name);
+  if (c.error) return toast(c.error, 5000);
+  if (!(await openCloud(c.id))) return;
+  snapshot(); const n = normalize(content);
+  P.layouts = n.layouts.map(l => ({ ...l, id: uid() })); if (content.categories) P.categories = n.categories; P.active = 0;
+  hist.length = 0; renderAll(); persist(); toast('Project created');
 }
 
 // ---------- start ----------
+$('#homeBtn').onclick = showHome; $('#projBtn').onclick = showHome;
+$('#addLayout').onclick = () => onFile('newBlank');
 async function boot() {
-  try { const r = await fetch('data/seed-sheets.json'); if (r.ok) SEED = await r.json(); } catch (e) { }
-  let local = null; try { local = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) { }
-  P = normalize(local || blankProject(SEED || []));
-  renderAll();
+  // keep work from the single-project version: it becomes this browser's sandbox
+  if (!lsGet(STORE) && lsGet(LEGACY)) { lsSet(STORE, lsGet(LEGACY)); }
   await Sync.init({
+    onAuth: () => showHome(),
     onRemote: applyRemote,
-    onStatus: () => { renderAuth(); renderHeaderState(); renderProps(); drawGrid(); },
-    getProject: () => P,
-    seedIfEmpty: () => blankProject(SEED || []),
+    onStatus: () => { if (P) { renderAuth(); renderHeaderState(); } },
+    onError: e => toast('Could not save: ' + e, 5000),
   });
-  renderAuth();
+  showHome();
 }
 boot();

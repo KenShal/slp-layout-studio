@@ -1,126 +1,167 @@
-// Shared editing through Supabase. Without config the app runs local-only.
-// The database (see supabase/schema.sql) enforces who can write; this file only mirrors those rules in the UI.
+// Accounts, projects and live saving through Supabase. Without config the app runs local-only.
+// The database (supabase/schema.sql) enforces every permission; this file only mirrors the rules in the UI.
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 
-const enabled = !!(SUPABASE_URL && SUPABASE_ANON_KEY && window.supabase);
-let sb = null, hooks = {}, user = null, myRole = enabled ? 'viewer' : 'local';
-let revs = new Map();          // layout id -> rev we last saw
-let synced = new Map();        // layout id -> JSON we last saved/loaded
-let syncedCats = '';
+export const enabled = !!(SUPABASE_URL && SUPABASE_ANON_KEY && window.supabase);
+let sb = null, hooks = {}, user = null;
+let pid = null, myRole = enabled ? 'none' : 'local', channel = null;
+let revs = new Map(), synced = new Map(), syncedCats = '';
 let online = false, saving = false, pending = null, busy = false, refetchT = null;
 
-export const role = () => myRole;
-export const status = () => ({ enabled, user: user?.email || null, role: myRole, online, saving });
+export const role = () => myRole;               // local | none | viewer | editor | admin | owner
+export const projectId = () => pid;
+export const email = () => user?.email?.toLowerCase() || null;
+export const status = () => ({ enabled, user: email(), role: myRole, online, saving, project: pid });
 const note = () => hooks.onStatus && hooks.onStatus();
-
 const layoutData = l => ({ w: l.w, h: l.h, snap: l.snap, spaces: l.spaces, lines: l.lines, labels: l.labels, rel: l.rel });
+const msg = e => e ? (e.message || String(e)) : null;
 
 export async function init(h) {
   hooks = h;
-  if (!enabled) { note(); return; }
+  if (!enabled) return;
   sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
   });
   const { data } = await sb.auth.getSession();
-  await setUser(data.session?.user || null);
-  sb.auth.onAuthStateChange((_e, session) => { const u = session?.user || null; if ((u?.id || null) !== (user?.id || null)) setUser(u).then(() => fetchAll(true)); });
-  // strip the one-time sign-in code from the address bar
+  user = data.session?.user || null;
   if (/[?&#](code|access_token|error)=/.test(location.href)) history.replaceState(null, '', location.pathname);
-  await fetchAll(true);
-  sb.channel('slp-changes')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'layouts' }, onRemoteEvent)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'categories' }, onRemoteEvent)
-    .subscribe(s => { online = s === 'SUBSCRIBED'; note(); });
+  sb.auth.onAuthStateChange((_e, session) => {
+    const u = session?.user || null;
+    if ((u?.id || null) !== (user?.id || null)) { user = u; closeProject(); hooks.onAuth && hooks.onAuth(); }
+  });
 }
-async function setUser(u) {
-  user = u; myRole = 'viewer';
-  if (u) {
-    const { data, error } = await sb.rpc('my_role');
-    if (!error && (data === 'editor' || data === 'admin')) myRole = data;
-  }
-  note();
+
+// ---------- sign in with a 6-digit email code (a link in the same email also works) ----------
+export async function sendCode(addr) {
+  const { error } = await sb.auth.signInWithOtp({ email: addr, options: { shouldCreateUser: true, emailRedirectTo: location.origin + location.pathname } });
+  return { error: msg(error) };
+}
+export async function verifyCode(addr, code) {
+  let { error } = await sb.auth.verifyOtp({ email: addr, token: code, type: 'email' });
+  if (error) ({ error } = await sb.auth.verifyOtp({ email: addr, token: code, type: 'signup' })); // first-time accounts
+  return { error: msg(error) };
+}
+export async function signOut() { closeProject(); if (sb) await sb.auth.signOut(); user = null; }
+
+// ---------- projects ----------
+export async function listProjects() {
+  if (!user) return [];
+  const { data, error } = await sb.from('project_members').select('role, projects(id, name, updated_at)').eq('email', email());
+  if (error) return [];
+  return data.filter(r => r.projects).map(r => ({ id: r.projects.id, name: r.projects.name, updated: r.projects.updated_at, role: r.role }))
+    .sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
+}
+export async function createProject(name) {
+  const { data, error } = await sb.rpc('create_project', { p_name: name });
+  return { id: data, error: msg(error) };
+}
+export async function renameProject(name) { const { error } = await sb.from('projects').update({ name }).eq('id', pid); return { error: msg(error) }; }
+export async function deleteProject() {
+  const id = pid; closeProject();
+  const { data, error } = await sb.from('projects').delete().eq('id', id).select('id');
+  return { error: msg(error) || (!data?.length ? 'Only the owner can delete this project' : null) };
+}
+
+export async function openProject(id) {
+  closeProject();
+  pid = id;
+  const { data: me } = await sb.from('project_members').select('role').eq('project_id', id).eq('email', email()).maybeSingle();
+  if (!me) { pid = null; return { error: 'You are not a member of this project' }; }
+  myRole = me.role;
+  const res = await fetchAll(id);
+  if (res.error) { pid = null; myRole = 'none'; return res; }
+  channel = sb.channel('p-' + id)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'layouts', filter: `project_id=eq.${id}` }, onRemoteEvent)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'categories', filter: `project_id=eq.${id}` }, onRemoteEvent)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'projects', filter: `id=eq.${id}` }, onRemoteEvent)
+    .subscribe(s => { online = s === 'SUBSCRIBED'; note(); });
+  return res;
+}
+export function closeProject() {
+  if (channel) { sb.removeChannel(channel); channel = null; }
+  pid = null; myRole = enabled ? 'none' : 'local'; revs = new Map(); synced = new Map(); syncedCats = ''; pending = null; online = false;
 }
 function onRemoteEvent(ev) {
   const row = ev.new || ev.old || {};
   if (ev.table === 'layouts' && ev.eventType !== 'DELETE' && revs.get(row.id) === row.rev) return; // our own write echoing back
-  clearTimeout(refetchT); refetchT = setTimeout(() => fetchAll(false), 400);
+  clearTimeout(refetchT); refetchT = setTimeout(async () => { const r = await fetchAll(pid); if (!r.error && r.project) hooks.onRemote(r.project); }, 400);
 }
-
-async function fetchAll(first) {
-  const [lr, cr] = await Promise.all([
-    sb.from('layouts').select('id,name,position,rev,data').order('position'),
-    sb.from('categories').select('name,color,position').order('position'),
+async function fetchAll(id) {
+  if (!id) return { error: 'No project' };
+  const [pr, lr, cr] = await Promise.all([
+    sb.from('projects').select('id,name').eq('id', id).maybeSingle(),
+    sb.from('layouts').select('id,name,position,rev,data').eq('project_id', id).order('position'),
+    sb.from('categories').select('name,color,position').eq('project_id', id).order('position'),
   ]);
-  if (lr.error || cr.error) { online = false; note(); console.warn(lr.error || cr.error); return; }
-  online = true;
-  if (!lr.data.length && myRole === 'admin') {   // first run: the admin's current layouts fill the empty database
-    const seed = hooks.getProject() || hooks.seedIfEmpty();
-    revs = new Map(); synced = new Map(); syncedCats = '';
-    await pushNow(seed, true); return;
-  }
-  const local = hooks.getProject();
-  const project = {
-    colorMode: local?.colorMode, active: local?.active,
-    categories: cr.data.length ? cr.data.map(c => ({ name: c.name, color: c.color })) : local?.categories,
-    layouts: lr.data.map(r => ({ ...(r.data || {}), id: r.id, name: r.name })),
-  };
+  if (pr.error || lr.error || cr.error || !pr.data) { online = false; note(); return { error: msg(pr.error || lr.error || cr.error) || 'Project not found' }; }
+  if (id !== pid) return { error: 'stale' };
   revs = new Map(lr.data.map(r => [r.id, r.rev]));
   synced = new Map(lr.data.map(r => [r.id, JSON.stringify({ name: r.name, position: r.position, data: r.data })]));
-  syncedCats = JSON.stringify(project.categories);
-  if (!lr.data.length) project.layouts = local?.layouts || [];
-  hooks.onRemote(project);
+  const project = {
+    name: pr.data.name,
+    categories: cr.data.length ? cr.data.map(c => ({ name: c.name, color: c.color })) : null,
+    layouts: lr.data.map(r => ({ ...(r.data || {}), id: r.id, name: r.name })),
+  };
+  syncedCats = project.categories ? JSON.stringify(project.categories) : '';
   note();
+  return { project };
 }
 
+// ---------- saving ----------
+const canWrite = () => ['owner', 'admin', 'editor'].includes(myRole);
 export function push(P) {
-  if (!enabled || !(myRole === 'editor' || myRole === 'admin')) return;
-  pending = P; if (!busy) drain();
+  if (!enabled || !pid || !canWrite()) return;
+  pending = { P, id: pid }; if (!busy) drain();
 }
 async function drain() {
   busy = true;
-  while (pending) { const P = pending; pending = null; await pushNow(P, false); }
+  while (pending) { const job = pending; pending = null; if (job.id === pid) await pushNow(job.P, job.id); }
   busy = false;
 }
-async function pushNow(P, all) {
+async function pushNow(P, id) {
   saving = true; note();
-  let conflict = false;
+  let conflict = false, failed = null;
   const seen = new Set();
   for (const [i, l] of P.layouts.entries()) {
     seen.add(l.id);
     const row = { name: l.name, position: i, data: layoutData(l) }, js = JSON.stringify(row);
-    if (!all && synced.get(l.id) === js) continue;
+    if (synced.get(l.id) === js) continue;
     if (!revs.has(l.id)) {
-      const { data, error } = await sb.from('layouts').insert({ id: l.id, ...row }).select('rev').single();
-      if (error) { console.warn(error); conflict = true; continue; }
+      const { data, error } = await sb.from('layouts').insert({ project_id: id, id: l.id, ...row }).select('rev').single();
+      if (error) { failed = msg(error); conflict = true; continue; }
       revs.set(l.id, data.rev); synced.set(l.id, js);
     } else {
-      const { data, error } = await sb.from('layouts').update(row).eq('id', l.id).eq('rev', revs.get(l.id)).select('rev');
-      if (error || !data.length) { conflict = true; continue; }
+      const { data, error } = await sb.from('layouts').update(row).eq('project_id', id).eq('id', l.id).eq('rev', revs.get(l.id)).select('rev');
+      if (error || !data.length) { failed = msg(error); conflict = true; continue; }
       revs.set(l.id, data[0].rev); synced.set(l.id, js);
     }
   }
-  for (const id of [...revs.keys()]) if (!seen.has(id)) {
-    const { error } = await sb.from('layouts').delete().eq('id', id);
-    if (!error) { revs.delete(id); synced.delete(id); } else conflict = true;
+  for (const lid of [...revs.keys()]) if (!seen.has(lid)) {
+    const { data, error } = await sb.from('layouts').delete().eq('project_id', id).eq('id', lid).select('id');
+    if (!error && data.length) { revs.delete(lid); synced.delete(lid); } else { failed = msg(error) || 'Only owners and admins can delete layouts'; conflict = true; }
   }
   const cats = JSON.stringify(P.categories);
-  if (myRole === 'admin' && cats !== syncedCats) {
-    const { error } = await sb.rpc('replace_categories', { cats: P.categories });
-    if (!error) syncedCats = cats; else console.warn(error);
+  if (['owner', 'admin'].includes(myRole) && cats !== syncedCats) {
+    const { error } = await sb.rpc('replace_categories', { p_project: id, cats: P.categories });
+    if (!error) syncedCats = cats; else failed = msg(error);
   }
   saving = false; note();
-  if (conflict) await fetchAll(false); // someone else changed it first: take theirs
+  if (failed && hooks.onError) hooks.onError(failed);
+  if (conflict && id === pid) { const r = await fetchAll(id); if (!r.error && r.project) hooks.onRemote(r.project); } // someone else changed it first: take theirs
 }
 
-export async function signIn(email) {
-  if (!enabled) return { error: 'Shared editing is not set up' };
-  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true } });
-  return { error: error?.message };
+// ---------- members ----------
+export async function listMembers() {
+  const { data } = await sb.from('project_members').select('email,role').eq('project_id', pid).order('email');
+  const order = { owner: 0, admin: 1, editor: 2, viewer: 3 };
+  return (data || []).sort((a, b) => order[a.role] - order[b.role] || a.email.localeCompare(b.email));
 }
-export async function signOut() { if (sb) { await sb.auth.signOut(); await setUser(null); await fetchAll(false); } }
-export async function listEditors() { const { data } = await sb.from('editors').select('email,role').order('email'); return data || []; }
-export async function upsertEditor(email, role) { const { error } = await sb.from('editors').upsert({ email, role }); return { error: error?.message }; }
-export async function removeEditor(email) {
-  if (email === user?.email?.toLowerCase()) return { error: "You can't remove yourself" };
-  const { error } = await sb.from('editors').delete().eq('email', email); return { error: error?.message };
+export async function addMember(addr, r) { const { error } = await sb.from('project_members').insert({ project_id: pid, email: addr, role: r }); return { error: msg(error) }; }
+export async function setMemberRole(addr, r) {
+  const { data, error } = await sb.from('project_members').update({ role: r }).eq('project_id', pid).eq('email', addr).select('email');
+  return { error: msg(error) || (!data?.length ? "You can't change that member" : null) };
+}
+export async function removeMember(addr) {
+  const { data, error } = await sb.from('project_members').delete().eq('project_id', pid).eq('email', addr).select('email');
+  return { error: msg(error) || (!data?.length ? "You can't remove that member" : null) };
 }

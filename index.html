@@ -5,59 +5,85 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://evyuxvpbbkxycsygyktj.supabase.co wss://evyuxvpbbkxycsygyktj.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
-<title>SLP Layout Studio</title>
-<meta name="description" content="2D plant layout editor with Systematic Layout Planning tools">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232F6FED'/%3E%3Crect x='6' y='7' width='9' height='8' fill='%23fff'/%3E%3Crect x='17' y='7' width='9' height='18' fill='%23fff' opacity='.7'/%3E%3Crect x='6' y='17' width='9' height='8' fill='%23fff' opacity='.85'/%3E%3C/svg%3E">
+<title>SLP Studio — plan a better factory layout</title>
+<meta name="description" content="Plan and improve factory layouts with Systematic Layout Planning. Draw your plant, rate relationships, score material flow, and share with your team.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231D1D1F'/%3E%3Crect x='7' y='7' width='8' height='8' rx='1.5' fill='%23fff'/%3E%3Crect x='17' y='7' width='8' height='18' rx='1.5' fill='%230A84FF'/%3E%3Crect x='7' y='17' width='8' height='8' rx='1.5' fill='%23fff' opacity='.6'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-<div id="app">
-<header>
-  <h1>SLP Layout Studio</h1>
-  <div class="tabs" id="tabs"></div>
-  <select id="fileSel" class="btn sel" title="Layouts and files">
-    <option value="">Layout ▾</option>
-    <option value="newBlank">New blank layout…</option>
-    <option value="copy">Copy this layout as an option</option>
-    <option value="delLayout">Delete this layout</option>
-    <option value="xlsx">Import Excel layout (.xlsx)…</option>
-    <option value="import">Open project file (.json)…</option>
-    <option value="json">Save project file (.json)</option>
-    <option value="csv">Export box list (.csv)</option>
-    <option value="png">Export drawing (.png)</option>
-    <option value="svg">Export drawing (.svg)</option>
-    <option value="reset">Restore original Excel layouts</option>
-  </select>
+
+<!-- ============ start screen ============ -->
+<section id="home" aria-label="Start">
+  <nav class="hnav">
+    <div class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>SLP Studio</div>
+    <span class="sp"></span>
+    <div id="homeAuth" class="grp"></div>
+  </nav>
+  <div class="hwrap" id="homeBody"></div>
+</section>
+
+<!-- ============ editor ============ -->
+<div id="app" hidden>
+<header class="bar">
+  <button class="brand mini" id="homeBtn" title="All projects"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span></button>
+  <button class="projname" id="projBtn" title="Switch project"><span id="projName">Project</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg></button>
+  <div class="tabs" id="tabs" role="tablist"></div>
+  <button class="icon" id="addLayout" title="New layout tab"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
   <span class="sp"></span>
   <div id="auth" class="grp"></div>
 </header>
 <div class="toolbar">
-  <div class="grp tools">
-    <button class="btn" id="toolSel" title="Select / move (V)">Select</button>
-    <button class="btn" id="toolBox" title="Draw a box (B)">▭ Box</button>
-    <button class="btn" id="toolArrow" title="Draw an arrow (A)">→ Arrow</button>
-    <button class="btn" id="toolText" title="Add text (T)">T Text</button>
+  <div class="seg" role="group" aria-label="Tools">
+    <button id="toolSel" title="Select and move (V)"><svg viewBox="0 0 16 16"><path d="M4 2.5l8 5.2-3.6.8 2 4-1.6.8-2-4L4 12z"/></svg><span>Select</span></button>
+    <button id="toolBox" title="Draw a box (B)"><svg viewBox="0 0 16 16"><rect x="2.5" y="3.5" width="11" height="9" rx="1.5"/></svg><span>Box</span></button>
+    <button id="toolArrow" title="Draw an arrow (A)"><svg viewBox="0 0 16 16"><path d="M2.5 13.5l10-10M7 3.5h5.5V9"/></svg><span>Arrow</span></button>
+    <button id="toolText" title="Add text (T)"><svg viewBox="0 0 16 16"><path d="M3 4V2.8h10V4M8 2.8v10.4M6 13.2h4"/></svg><span>Text</span></button>
   </div>
   <div class="grp">
-    <button class="btn" id="undo" title="Undo (Ctrl+Z)">↶</button>
-    <button class="btn" id="redo" title="Redo (Ctrl+Y)">↷</button>
+    <button class="icon" id="undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 16 16"><path d="M5.5 3.5L2.5 6.5l3 3M2.8 6.5H10a3.5 3.5 0 010 7H7"/></svg></button>
+    <button class="icon" id="redo" title="Redo (Ctrl+Y)"><svg viewBox="0 0 16 16"><path d="M10.5 3.5l3 3-3 3M13.2 6.5H6a3.5 3.5 0 000 7h3"/></svg></button>
   </div>
+  <span class="div"></span>
   <div class="grp">
-    <button class="btn" id="relBtn">Relationship chart</button>
-    <button class="btn" id="flowBtn" title="Show SLP closeness lines on the layout">Rel. lines</button>
-    <button class="btn" id="catBtn">Categories</button>
-    <select id="colorMode" class="btn sel" title="How boxes are coloured">
-      <option value="original">Colours: Original</option>
-      <option value="category">Colours: By category</option>
+    <button class="btn ghost" id="relBtn">Relationships</button>
+    <button class="btn ghost" id="flowBtn" title="Show SLP closeness lines on the layout">Flow lines</button>
+    <button class="btn ghost" id="catBtn">Categories</button>
+  </div>
+  <span class="sp"></span>
+  <div class="grp">
+    <select id="colorMode" class="btn ghost sel" title="How boxes are coloured" aria-label="Box colours">
+      <option value="original">Original colours</option>
+      <option value="category">Colour by category</option>
     </select>
-    <select id="layers" class="btn sel">
-      <option value="">Show ▾</option>
+    <select id="layers" class="btn ghost sel" aria-label="Show or hide">
+      <option value="">View</option>
       <option value="grid">☑ Grid</option>
       <option value="names">☑ Box names</option>
       <option value="sizes">☑ Box sizes (W × D)</option>
       <option value="lines">☑ Arrows &amp; lines</option>
       <option value="labels">☑ Notes</option>
       <option value="dims">☑ Dimension labels</option>
+    </select>
+    <select id="fileSel" class="btn ghost sel" title="Layouts, project and files" aria-label="More">
+      <option value="">More</option>
+      <optgroup label="This layout">
+        <option value="newBlank">New blank layout…</option>
+        <option value="copy">Duplicate as an option</option>
+        <option value="delLayout">Delete this layout…</option>
+      </optgroup>
+      <optgroup label="Project">
+        <option value="members">Members &amp; sharing…</option>
+        <option value="renameProject">Rename project…</option>
+        <option value="deleteProject">Delete project…</option>
+      </optgroup>
+      <optgroup label="Import &amp; export">
+        <option value="xlsx">Import Excel layout (.xlsx)…</option>
+        <option value="import">Open project file (.json)…</option>
+        <option value="json">Save project file (.json)</option>
+        <option value="csv">Export box list (.csv)</option>
+        <option value="png">Export drawing (.png)</option>
+        <option value="svg">Export drawing (.svg)</option>
+      </optgroup>
     </select>
   </div>
   <input type="file" id="fileIn" accept=".json,application/json" hidden>
@@ -66,10 +92,10 @@
 <main>
   <aside class="left">
     <div class="sec">
-      <input type="text" id="search" placeholder="Search boxes…" aria-label="Search boxes">
-      <div class="row" style="margin-top:6px">
+      <input type="text" id="search" placeholder="Search boxes" aria-label="Search boxes">
+      <div class="row" style="margin-top:8px">
         <select id="catFilter" aria-label="Category filter"><option value="">All categories</option></select>
-        <select id="sortSel" aria-label="Sort"><option value="name">A–Z</option><option value="area">Area ↓</option></select>
+        <select id="sortSel" aria-label="Sort"><option value="name">A–Z</option><option value="area">Largest</option></select>
       </div>
       <label class="chk hint"><input type="checkbox" id="namedOnly" checked> Named boxes only</label>
     </div>
@@ -87,12 +113,13 @@
     <canvas id="rulerY" class="ruler y"></canvas>
     <div class="rulerCorner">m</div>
     <div class="coords" id="coords">x 0 m · y 0 m</div>
-    <div class="zoomctl"><button class="btn" id="zOut" title="Zoom out">−</button><button class="btn" id="zFit">Fit</button><button class="btn" id="zIn" title="Zoom in">+</button></div>
+    <div class="zoomctl"><button id="zOut" title="Zoom out">−</button><button id="zFit">Fit</button><button id="zIn" title="Zoom in">+</button></div>
   </div>
   <aside class="right"><div class="scroll" id="props"></div></aside>
 </main>
 </div>
-<div id="modal" role="dialog" aria-modal="true"><div class="box"><div class="hd"><b id="mTitle"></b><span class="sp"></span><button class="btn" id="mClose">Close</button></div><div class="bd" id="mBody"></div></div></div>
+
+<div id="modal" role="dialog" aria-modal="true"><div class="box"><div class="hd"><b id="mTitle"></b><span class="sp"></span><button class="btn ghost" id="mClose">Done</button></div><div class="bd" id="mBody"></div></div></div>
 <div id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgTitle"><div class="box"><b id="dlgTitle"></b><div id="dlgBody"></div><div class="row end"><button class="btn" id="dlgCancel">Cancel</button><button class="btn pri" id="dlgOk">OK</button></div></div></div>
 <div class="toast" id="toast" role="status"></div>
 <script src="js/vendor/jszip.min.js"></script>
