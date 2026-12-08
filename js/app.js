@@ -66,6 +66,7 @@ function cleanLayout(l) {
   out.spaces = (Array.isArray(l.spaces) ? l.spaces : []).slice(0, 5000).map(s => ({
     id: cId(s.id), name: cStr(s.name, 120), x: cNum(s.x), y: cNum(s.y), w: cNum(s.w, 1, 0.01), h: cNum(s.h, 1, 0.01),
     fill: cColor(s.fill, '#FFFFFF'), cat: cStr(s.cat || 'Other', 60), slp: !!s.slp, locked: !!s.locked, note: cStr(s.note, 1000),
+    ...(s.tr ? { tr: true } : {}), ...(s.tz && s.tz !== 1 ? { tz: cNum(s.tz, 1, 0.3, 4) } : {}), ...(s.ts ? { ts: cNum(s.ts, 0, -0.1, 0.6) } : {}),
     ...(s.fl ? { fl: Math.round(cNum(s.fl, 0, 0, 9)) } : {}), ...(s.z !== undefined && s.z !== null && s.z !== '' ? { z: cNum(s.z, 3, 0, 200) } : {}) }));
   out.lines = (Array.isArray(l.lines) ? l.lines : []).slice(0, 5000).map(s => ({
     id: cId(s.id), x1: cNum(s.x1), y1: cNum(s.y1), x2: cNum(s.x2), y2: cNum(s.y2), color: cColor(s.color, '#333333'),
@@ -226,26 +227,28 @@ function drawRulers() {
     x.stroke();
   }
 }
-function fitText(t, lines, w, h, k, maxPx) {
+function fitText(t, lines, w, h, k, maxPx, o = {}) {
   // lines: [{text, weight, scale}] — choose a font size that fits width and height
+  const tz = o.tz || 1, ls = o.ls || 0, user = tz !== 1; // user = text size was set by hand: never hide it
   let fs = Math.min(h * 0.42, maxPx / k);
-  for (const ln of lines) fs = Math.min(fs, (w * 0.94) / Math.max(3, ln.text.length * 0.56 * (ln.scale || 1)));
-  if (fs * k < 6) return false;
+  for (const ln of lines) fs = Math.min(fs, (w * 0.94) / Math.max(3, ln.text.length * (0.56 + ls) * (ln.scale || 1)));
+  fs *= tz;
+  if (fs * k < (user ? 2 : 6)) return false;
   const total = lines.reduce((a, ln) => a + fs * (ln.scale || 1) * 1.18, 0);
-  if (total > h * 0.98) {
+  if (total > h * 0.98 && !user) {
     // fall back to the first line only
     if (lines.length > 1 && fs * 1.18 <= h) lines = [lines[0]]; else return false;
   }
   let y = -(lines.reduce((a, ln) => a + fs * (ln.scale || 1) * 1.18, 0)) / 2;
   for (const ln of lines) {
     const size = fs * (ln.scale || 1); y += size * 1.18;
-    const s = el('tspan', { x: 0, y: y - size * 0.32, 'font-size': size, 'font-weight': ln.weight || 500, 'fill-opacity': ln.op || 1 }, t);
+    const s = el('tspan', { x: 0, y: y - size * 0.32, 'font-size': size, 'font-weight': ln.weight || 500, 'fill-opacity': ln.op || 1, 'letter-spacing': ls ? ls + 'em' : null }, t);
     s.textContent = ln.text;
   }
   return true;
 }
-function wrapWords(text, w, fsGuess) {
-  const max = Math.max(4, Math.floor(w / (fsGuess * 0.56)));
+function wrapWords(text, w, fsGuess, ls = 0) {
+  const max = Math.max(4, Math.floor(w / (fsGuess * (0.56 + ls))));
   const out = []; let cur = '';
   for (const wd of text.split(/\s+/)) { if ((cur + ' ' + wd).trim().length > max && cur) { out.push(cur); cur = wd; } else cur = (cur + ' ' + wd).trim(); }
   if (cur) out.push(cur); return out;
@@ -258,15 +261,15 @@ function renderObjects() {
     const col = spaceColor(s), other = curFloor !== 'all' && (s.fl || 0) !== +curFloor;
     const gg = el('g', { 'data-id': other ? null : s.id, transform: `translate(${s.x},${s.y})`, class: other ? 'ghost' : 'obj' + (s.locked ? ' locked' : '') }, g);
     el('rect', { width: s.w, height: s.h, fill: col, 'fill-opacity': 0.94, stroke: '#4A5163', 'stroke-width': 1 / v.k }, gg);
-    const lines = [];
+    const lines = [], rot = !!s.tr, tw = rot ? s.h : s.w, th = rot ? s.w : s.h, ls = s.ts || 0;
     if (layer.names && s.name) {
-      const guess = Math.min(s.h * 0.3, 13 / v.k);
-      for (const t of wrapWords(s.name, s.w * 0.94, guess).slice(0, 3)) lines.push({ text: t, weight: 600 });
+      const guess = Math.min(th * 0.3, 13 / v.k);
+      for (const t of wrapWords(s.name, tw * 0.94, guess, ls).slice(0, 3)) lines.push({ text: t, weight: 600 });
     }
     if (layer.sizes && (s.name || s.w * s.h >= 4)) lines.push({ text: `${fmt(s.w)} × ${fmt(s.h)} m`, weight: 400, scale: 0.82, op: 0.85 });
-    if (lines.length && s.w * v.k > 18 && s.h * v.k > 9) {
-      const t = el('text', { transform: `translate(${s.w / 2},${s.h / 2})`, 'text-anchor': 'middle', fill: textColor(col), 'pointer-events': 'none' }, gg);
-      if (!fitText(t, lines, s.w, s.h, v.k, 14)) t.remove();
+    if (lines.length && tw * v.k > 18 && th * v.k > 9) {
+      const t = el('text', { transform: `translate(${s.w / 2},${s.h / 2})${rot ? ' rotate(-90)' : ''}`, 'text-anchor': 'middle', fill: textColor(col), 'pointer-events': 'none' }, gg);
+      if (!fitText(t, lines, tw, th, v.k, 14, { tz: s.tz, ls })) t.remove();
     }
   }
   // lines / arrows
@@ -391,6 +394,9 @@ function renderProps() {
       <div class="row">${field('Width (m)', `<input type="number" step="0.5" min="0.1" id="pW" value="${r2(s.w)}" ${ro}>`)}${field('Depth (m)', `<input type="number" step="0.5" min="0.1" id="pH" value="${r2(s.h)}" ${ro}>`)}</div>
       <div class="row">${field('Floor', `<select id="pFl" ${ro}>${[0, 1, 2, 3, 4, 5].map(f => `<option value="${f}" ${(s.fl || 0) === f ? 'selected' : ''}>${f ? 'Floor ' + f : 'Ground'}</option>`).join('')}</select>`)}${field('Height in 3D (m)', `<input type="number" step="0.5" min="0" id="pZ" value="${s.z ?? ''}" placeholder="auto" ${ro}>`)}</div>
       ${field('Area m² (edit to scale, keeping proportions)', `<input type="number" step="1" id="pA" value="${r2(s.w * s.h)}" ${ro}>`)}
+      ${field('Text in box', `<div class="row"><button class="btn sm" id="pTRot" ${ro}>${s.tr ? '✓ ' : ''}Rotate text 90°</button><button class="btn sm" id="pTMinus" title="Smaller text" ${ro}>A−</button><button class="btn sm" id="pTPlus" title="Bigger text" ${ro}>A+</button></div>
+        <div class="row" style="margin-top:6px"><button class="btn sm" id="pLsMinus" title="Tighter letters" ${ro}>Spacing −</button><button class="btn sm" id="pLsPlus" title="Wider letters" ${ro}>Spacing +</button><button class="btn sm" id="pTReset" ${ro}>Reset</button></div>
+        <div class="hint" style="margin-top:4px">Size ${Math.round((s.tz || 1) * 100)}% · Letter spacing ${(s.ts || 0) > 0 ? '+' : ''}${r2((s.ts || 0) * 100) / 100}</div>`)}
       ${field('Notes / requirements', `<textarea id="pNote" rows="2" ${ro}>${esc(s.note)}</textarea>`)}
       <label class="chk"><input type="checkbox" id="pSlp" ${s.slp ? 'checked' : ''} ${ro}> Include in relationship chart</label>
       <label class="chk"><input type="checkbox" id="pLock" ${s.locked ? 'checked' : ''} ${ro}> Lock (walls, columns, fixed utilities)</label>
@@ -461,6 +467,13 @@ function wireProps(items) {
     on('pZ', 'change', e => upd(() => { const v = parseFloat(e.target.value); if (v >= 0) s.z = Math.min(200, v); else delete s.z; }, false));
     on('pSlp', 'change', e => upd(() => s.slp = e.target.checked, false));
     on('pLock', 'change', e => upd(() => s.locked = e.target.checked));
+    const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+    const setTz = f => upd(() => { const v = r2(clamp((s.tz || 1) * f, 0.3, 4)); if (Math.abs(v - 1) < 0.02) delete s.tz; else s.tz = v; });
+    const setTs = d => upd(() => { const v = r2(clamp((s.ts || 0) + d, -0.1, 0.6)); if (Math.abs(v) < 0.005) delete s.ts; else s.ts = v; });
+    on('pTRot', 'click', () => upd(() => { if (s.tr) delete s.tr; else s.tr = true; }));
+    on('pTPlus', 'click', () => setTz(1.15)); on('pTMinus', 'click', () => setTz(1 / 1.15));
+    on('pLsPlus', 'click', () => setTs(0.03)); on('pLsMinus', 'click', () => setTs(-0.03));
+    on('pTReset', 'click', () => upd(() => { delete s.tr; delete s.tz; delete s.ts; }));
     on('pRot', 'click', rotateSel); on('pDup', 'click', dupSel); on('pDel', 'click', delSel);
     on('pFront', 'click', () => upd(() => { const a = L().spaces; a.splice(a.indexOf(s), 1); a.push(s); }));
     on('pBack', 'click', () => upd(() => { const a = L().spaces; a.splice(a.indexOf(s), 1); a.unshift(s); }));
