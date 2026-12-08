@@ -260,7 +260,8 @@ function renderObjects() {
   for (const s of [...l.spaces].sort((a, b) => (a.zi || 0) - (b.zi || 0) || b.w * b.h - a.w * a.h)) {
     const col = spaceColor(s), other = curFloor !== 'all' && (s.fl || 0) !== +curFloor;
     const gg = el('g', { 'data-id': other ? null : s.id, transform: `translate(${s.x},${s.y})`, class: other ? 'ghost' : 'obj' + (s.locked ? ' locked' : '') }, g);
-    el('rect', { width: s.w, height: s.h, fill: col, 'fill-opacity': s.tf ? 0 : 0.94, stroke: s.bc || '#4A5163', 'stroke-width': (s.bc ? 2 : 1) / v.k }, gg);
+    const sw = Math.min((s.bc ? 2 : 1) / v.k, s.w / 2, s.h / 2), hs = sw / 2; // border sits fully inside the box: its size stays exact
+    el('rect', { x: hs, y: hs, width: Math.max(0, s.w - sw), height: Math.max(0, s.h - sw), fill: col, 'fill-opacity': s.tf ? 0 : 0.94, stroke: s.bc || '#4A5163', 'stroke-width': sw }, gg);
     const lines = [], rot = !!s.tr, tw = rot ? s.h : s.w, th = rot ? s.w : s.h, ls = s.ts || 0;
     if (layer.names && s.name) {
       const guess = Math.min(th * 0.3, 13 / v.k);
