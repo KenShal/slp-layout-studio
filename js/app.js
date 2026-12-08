@@ -1,10 +1,10 @@
 // SLP Studio — plan factory layouts with Systematic Layout Planning. Projects, roles and live saving via Supabase.
-import { importXlsx } from './xlsx-import.js?v=11';
-import * as Sync from './sync.js?v=12';
-import { createGuide, cleanStudy } from './guide.js?v=11';
-import { mountStory } from './story.js?v=11';
-import { createView3D } from './view3d.js?v=11';
-import { TYPES, typeOf } from './types.js?v=11';
+import { importXlsx } from './xlsx-import.js?v=20';
+import * as Sync from './sync.js?v=20';
+import { createGuide, cleanStudy } from './guide.js?v=20';
+import { mountStory } from './story.js?v=20';
+import { createView3D } from './view3d.js?v=20';
+import { TYPES, typeOf } from './types.js?v=20';
 
 // ---------- constants ----------
 const DEFAULT_CATS = [
@@ -121,16 +121,14 @@ const prefKey = () => 'slp-pref-' + (isCloud() ? WS.id : isShared() ? 'shared' :
 const lsGet = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
 
-let saveQueued = false; // edits made but not yet handed to the saver
-function persist() {
-  clearTimeout(saveT); saveQueued = true;
-  saveT = setTimeout(() => {
-    saveQueued = false;
-    if (!WS || isShared()) return; // shared links are read-only and never saved
-    lsSet(prefKey(), { colorMode: P.colorMode, active: P.active });
-    if (WS.kind === 'local') lsSet(STORE, P); else Sync.push(P);
-  }, 400);
+let saveTPending = false;
+function flushSave() {
+  clearTimeout(saveT); saveTPending = false;
+  if (!WS || isShared() || !P) return; // shared links are read-only and never saved
+  lsSet(prefKey(), { colorMode: P.colorMode, active: P.active });
+  if (WS.kind === 'local') lsSet(STORE, P); else Sync.push(P);
 }
+function persist() { clearTimeout(saveT); saveTPending = true; saveT = setTimeout(flushSave, 400); }
 function snapshot() { if (!canEdit()) return; hist.push(JSON.stringify(P)); if (hist.length > 120) hist.shift(); fut.length = 0; updUndo(); }
 function undo() { if (!hist.length) return; fut.push(JSON.stringify(P)); P = normalize(JSON.parse(hist.pop())); afterLoad(); }
 function redo() { if (!fut.length) return; hist.push(JSON.stringify(P)); P = normalize(JSON.parse(fut.pop())); afterLoad(); }
@@ -186,7 +184,7 @@ function drawGrid() {
   }
   // site resize handle (bottom-right) + site size tag
   if (canEdit()) {
-    const hs = 12 / v.k;
+    const hs = 12 * touchScale() / v.k;
     el('rect', { x: l.w - hs / 2, y: l.h - hs / 2, width: hs, height: hs, fill: '#FFFFFF', stroke: 'var(--acc)', 'stroke-width': 2 / v.k, 'data-site': '1', style: 'cursor:nwse-resize' }, g);
   }
   const t = el('text', { x: l.w, y: l.h + 16 / v.k, 'text-anchor': 'end', 'font-size': 11 / v.k, fill: 'var(--mut)' }, g);
@@ -315,8 +313,10 @@ function renderRel() {
     t.textContent = p.r;
   }
 }
+const COARSE = matchMedia('(pointer: coarse)');
+const touchScale = () => (COARSE.matches ? 2.2 : 1);
 function handle(g, x, y, k, data, cursor) {
-  const hs = 10 / k;
+  const hs = 10 * touchScale() / k;
   el('rect', { x: x - hs / 2, y: y - hs / 2, width: hs, height: hs, fill: '#FFFFFF', stroke: '#2F6FED', 'stroke-width': 1.5 / k, ...data, style: `cursor:${cursor}` }, g);
 }
 function drawSel() {
@@ -612,8 +612,37 @@ const sure = async (text, okText = 'OK', danger = true) => !!(await dialog('Plea
 // ---------- pointer interaction ----------
 svg.addEventListener('contextmenu', e => e.preventDefault());
 svg.addEventListener('wheel', e => { e.preventDefault(); const r = svg.getBoundingClientRect(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+// Touch (iPad): one finger draws, moves and selects; on empty floor it pans. Two fingers pinch-zoom and pan.
+const touches = new Map(); let pinch = null, pinchRaf = 0, lastTap = { t: 0, id: null };
+function finishDrag() { // a second finger landed: keep any edit already made, drop half-drawn shapes
+  const d = drag; drag = null; stage.classList.remove('panning'); if (!d) return;
+  if ((['move', 'resize', 'end'].includes(d.type) && (d.moved || d.done)) || (d.type === 'site' && d.snapped)) { persist(); renderAll(); } else drawSel();
+}
+function startPinch() {
+  const [a, b] = [...touches.values()], r = svg.getBoundingClientRect(), v = V();
+  pinch = { d0: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mx: (a.x + b.x) / 2 - r.left, my: (a.y + b.y) / 2 - r.top, vx: v.x, vy: v.y, k: v.k };
+}
+function movePinch() {
+  const [a, b] = [...touches.values()], r = svg.getBoundingClientRect(), v = V(), q = pinch;
+  const k = Math.min(400, Math.max(0.3, q.k * Math.hypot(a.x - b.x, a.y - b.y) / q.d0));
+  const mx = (a.x + b.x) / 2 - r.left, my = (a.y + b.y) / 2 - r.top;
+  v.x = mx - (q.mx - q.vx) * k / q.k; v.y = my - (q.my - q.vy) * k / q.k; v.k = k; applyView();
+  if (!pinchRaf) pinchRaf = requestAnimationFrame(() => { pinchRaf = 0; renderObjects(); });
+}
+function onDouble(id) {
+  if (!canEdit()) return; const it = find(id); if (!it) return;
+  if (it.kind === 'space') selectOne(it.o.id, true);
+  if (it.kind === 'label') askText('Edit text', 'Text', it.o.text, 200).then(t => { if (t !== null && t.trim()) { snapshot(); it.o.text = t.trim(); fitLabelBox(it.o); persist(); renderAll(); } });
+}
+svg.addEventListener('gesturestart', e => e.preventDefault()); // Safari: don't zoom the whole page
 svg.addEventListener('pointerdown', e => {
-  svg.setPointerCapture(e.pointerId);
+  const touch = e.pointerType === 'touch';
+  if (touch) {
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size === 2) { finishDrag(); startPinch(); return; }
+    if (touches.size > 2 || pinch) return;
+  }
+  try { svg.setPointerCapture(e.pointerId); } catch (_) { }
   const p = toW(e), v = V();
   if (e.button === 1 || e.button === 2 || spaceDown) { drag = { type: 'pan', sx: e.clientX, sy: e.clientY, vx: v.x, vy: v.y }; stage.classList.add('panning'); return; }
   if (canEdit()) {
@@ -635,22 +664,26 @@ svg.addEventListener('pointerdown', e => {
   const gEl = e.target.closest('[data-id]');
   if (gEl) {
     const id = gEl.getAttribute('data-id'), it = find(id);
-    if (it && it.kind === 'space' && it.o.locked && !e.shiftKey && !e.ctrlKey) { drag = { type: 'marquee', x0: p.x, y0: p.y, x1: p.x, y1: p.y, clickId: id }; return; }
+    if (it && it.kind === 'space' && it.o.locked && !e.shiftKey && !e.ctrlKey) {
+      drag = touch ? { type: 'pan', sx: e.clientX, sy: e.clientY, vx: v.x, vy: v.y, clickId: id, touch } : { type: 'marquee', x0: p.x, y0: p.y, x1: p.x, y1: p.y, clickId: id }; return;
+    }
     if (e.shiftKey || e.ctrlKey) sel.has(id) ? sel.delete(id) : sel.add(id);
     else if (!sel.has(id)) sel = new Set([id]);
     const items = selected().filter(i => !(i.kind === 'space' && i.o.locked)).map(i => ({ ...i, start: { ...i.o } }));
-    drag = { type: 'move', items, p0: p, moved: false };
+    drag = { type: 'move', items, p0: p, moved: false, id, touch };
     renderObjects(); renderList(); renderProps(); return;
   }
+  if (touch) { drag = { type: 'pan', sx: e.clientX, sy: e.clientY, vx: v.x, vy: v.y, clear: true, touch }; return; } // fingers pan the floor; boxes are still dragged directly
   drag = { type: 'marquee', x0: p.x, y0: p.y, x1: p.x, y1: p.y, add: e.shiftKey };
 });
 svg.addEventListener('pointermove', e => {
+  if (touches.has(e.pointerId)) { touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pinch) { if (touches.size >= 2) movePinch(); return; } }
   const p = toW(e); $('#coords').textContent = `x ${fmt(p.x)} m · y ${fmt(p.y)} m`;
   if (!drag) return;
-  if (drag.type === 'pan') { const v = V(); v.x = drag.vx + e.clientX - drag.sx; v.y = drag.vy + e.clientY - drag.sy; applyView(); return; }
+  if (drag.type === 'pan') { if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 6) drag.moved = true; const v = V(); v.x = drag.vx + e.clientX - drag.sx; v.y = drag.vy + e.clientY - drag.sy; applyView(); return; }
   if (drag.type === 'move') {
     let dx = p.x - drag.p0.x, dy = p.y - drag.p0.y;
-    if (!drag.moved && Math.hypot(dx, dy) * V().k < 3) return;
+    if (!drag.moved && Math.hypot(dx, dy) * V().k < (drag.touch ? 8 : 3)) return;
     if (!drag.moved) { snapshot(); drag.moved = true; }
     const f = drag.items[0]; if (!f) return;
     const fx = f.kind === 'line' ? f.start.x1 : f.start.x, fy = f.kind === 'line' ? f.start.y1 : f.start.y;
@@ -689,9 +722,25 @@ svg.addEventListener('pointermove', e => {
     drag.x1 = x; drag.y1 = y; drawSel();
   }
 });
-svg.addEventListener('pointerup', () => {
+function pointerEnd(e) {
+  if (touches.has(e.pointerId)) {
+    touches.delete(e.pointerId);
+    if (pinch) { if (touches.size < 2) { pinch = null; renderObjects(); Sync.kick(450); } return; }
+  }
   const d = drag; drag = null; stage.classList.remove('panning');
   if (!d) return;
+  Sync.kick(450);
+  if (e.type === 'pointercancel' && ['add', 'arrow', 'marquee'].includes(d.type)) { drawSel(); return; }
+  if (d.type === 'pan' && !d.moved && (d.clickId || d.clear)) { // a tap with a finger
+    if (d.clickId) sel = new Set([d.clickId]); else sel.clear();
+    renderObjects(); renderList(); renderProps();
+    if (d.clickId) { if (lastTap.id === d.clickId && performance.now() - lastTap.t < 400) { lastTap = { t: 0, id: null }; onDouble(d.clickId); } else lastTap = { t: performance.now(), id: d.clickId }; }
+    return;
+  }
+  if (d.type === 'move' && d.touch && !d.moved) {
+    if (lastTap.id === d.id && performance.now() - lastTap.t < 400) { lastTap = { t: 0, id: null }; onDouble(d.id); return; }
+    lastTap = { t: performance.now(), id: d.id };
+  }
   if (['move', 'resize', 'end'].includes(d.type)) { if (d.moved || d.done) persist(); renderProps(); renderList(); }
   if (d.type === 'site') { persist(); renderAll(); }
   if (d.type === 'marquee') {
@@ -720,12 +769,10 @@ svg.addEventListener('pointerup', () => {
     snapshot(); const o = { id: uid(), x1: d.x0, y1: d.y0, x2: d.x1, y2: d.y1, color: '#D32F2F', width: 1.5, arrowEnd: true, arrowStart: false };
     L().lines.push(o); persist(); renderAll(); selectOne(o.id);
   }
-});
-svg.addEventListener('dblclick', e => {
-  if (!canEdit()) return; const g = e.target.closest('[data-id]'); if (!g) return; const it = find(g.getAttribute('data-id')); if (!it) return;
-  if (it.kind === 'space') selectOne(it.o.id, true);
-  if (it.kind === 'label') askText('Edit text', 'Text', it.o.text, 200).then(t => { if (t !== null && t.trim()) { snapshot(); it.o.text = t.trim(); fitLabelBox(it.o); persist(); renderAll(); } });
-});
+}
+svg.addEventListener('pointerup', pointerEnd);
+svg.addEventListener('pointercancel', pointerEnd);
+svg.addEventListener('dblclick', e => { const g = e.target.closest('[data-id]'); if (g) onDouble(g.getAttribute('data-id')); });
 function setMode(m) {
   if (!P) { mode = 'select'; return; }
   if (m !== 'select' && !canEdit()) { toast('Sign in as an editor to change the layout'); return; }
@@ -951,15 +998,26 @@ new ResizeObserver(() => { if (P) { applyView(); } }).observe(stage);
 
 // ---------- sync / auth wiring ----------
 let pendingNew = null; // callback for "new project from Excel"
-function applyRemote(project) { // a newer copy arrived from the shared database
+function applyRemote(ch) { // someone else's changes, already merged per layout and per item by sync.js
   if (!P || !isCloud()) return;
+  if (ch.name) { WS.name = ch.name; renderHeaderState(); }
+  if (!ch.upsert && !ch.remove && !ch.categories) return;
   const activeId = L().id;
-  if (project.name) WS.name = project.name;
-  P = normalize({ ...project, categories: project.categories || P.categories, colorMode: P.colorMode, active: P.active });
-  const i = P.layouts.findIndex(l => l.id === activeId); if (i >= 0) P.active = i;
+  if (ch.categories) P.categories = cleanCategories(ch.categories);
+  for (const id of ch.remove || []) { const i = P.layouts.findIndex(l => l.id === id); if (i >= 0 && P.layouts.length > 1) P.layouts.splice(i, 1); }
+  for (const { layout, position } of ch.upsert || []) {
+    const i = P.layouts.findIndex(l => l.id === layout.id);
+    if (i >= 0) P.layouts[i] = layout; else P.layouts.splice(Math.min(Math.max(0, position | 0), P.layouts.length), 0, layout);
+  }
+  const i = P.layouts.findIndex(l => l.id === activeId); P.active = i >= 0 ? i : Math.min(P.active, P.layouts.length - 1);
   const ids = allIds(); sel = new Set([...sel].filter(id => ids.has(id)));
   renderAll();
 }
+// hold others' changes while this person is mid-drag or typing in the properties panel, so nothing jumps under them
+const busyEditing = () => !!drag || !!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#props, #mBody, #dlg') && document.activeElement.matches('input,textarea,select'));
+document.addEventListener('focusout', () => setTimeout(() => Sync.kick(), 0));
+addEventListener('beforeunload', e => { if (isCloud() && (saveTPending || Sync.unsaved())) { e.preventDefault(); e.returnValue = ''; } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveTPending) flushSave(); });
 function renderAuth() {
   const st = Sync.status(), box = $('#auth');
   if (!WS) return;
@@ -1239,7 +1297,9 @@ async function boot() {
   await Sync.init({
     onAuth: () => showHome(),
     onRemote: applyRemote,
-    isDirty: () => saveQueued,
+    local: () => (P && isCloud() ? P : null),
+    clean: cleanLayout,
+    canApply: () => !busyEditing(),
     onStatus: () => { if (P) { renderAuth(); renderHeaderState(); } },
     onError: e => toast('Could not save: ' + e, 5000),
   });

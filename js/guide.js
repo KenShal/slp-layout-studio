@@ -3,7 +3,7 @@
 // shared parts of the study (activities, routes, ratings…) are copied to every sibling whenever they change.
 // Studies nest: plan the whole site, then "plan inside" any activity, up to LEVELS deep.
 
-import { TYPES, typeOf, guessTypeCat } from './types.js?v=11';
+import { TYPES, typeOf, guessTypeCat } from './types.js?v=20';
 
 export const LEVELS = 3;
 const STEPS = [
@@ -524,7 +524,7 @@ export function createGuide(ctx) {
       const pt = e => { const r = svg.getBoundingClientRect(), k = Math.min(r.width / 1000, r.height / 560), ox = (r.width - 1000 * k) / 2, oy = (r.height - 560 * k) / 2; return { x: (e.clientX - r.left - ox) / k, y: (e.clientY - r.top - oy) / k }; };
       svg.onpointerdown = e => { const g = e.target.closest('.node'); if (!g) return; dragI = +g.dataset.i; svg.setPointerCapture(e.pointerId); };
       svg.onpointermove = e => { if (dragI < 0) return; const p = pt(e); diag[key].pos[dragI] = { x: Math.max(20, Math.min(980, p.x)), y: Math.max(20, Math.min(540, p.y)) }; svg.innerHTML = diagramSvg(list, diag[key].pos, l, '', true); };
-      svg.onpointerup = () => { dragI = -1; };
+      svg.onpointerup = svg.onpointercancel = () => { dragI = -1; };
     }
     // space
     if ($1('#gAllow')) $1('#gAllow').onchange = () => commit(() => S().allowance = Math.max(0, Math.min(300, parseFloat($1('#gAllow').value) || 0)));

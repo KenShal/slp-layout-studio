@@ -1,7 +1,7 @@
 // 3D view of the current layout: boxes extruded to their height, floors stacked, nested levels that can be
 // "exploded" apart, and animated flow particles along product routes (or drawn arrows).
 // A tiny painter's-algorithm renderer on a 2D canvas: no WebGL or libraries needed.
-import { catHeight } from './types.js?v=11';
+import { catHeight } from './types.js?v=20';
 
 export const FLOOR_H = 4.5;
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
