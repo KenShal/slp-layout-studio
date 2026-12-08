@@ -428,6 +428,11 @@ function renderProps() {
     const sp = items.filter(i => i.kind === 'space').map(i => i.o), area = sp.reduce((a, s) => a + s.w * s.h, 0);
     body = `<div class="sec"><h3>${items.length} items selected</h3><div class="hint" style="margin-bottom:8px">${sp.length} boxes, ${fmt(area)} m². Drag any of them to move all; arrow keys nudge.</div>
       ${sp.length ? field('Set category', `<select id="mCat" ${ro}><option value="">—</option>${catOptions('')}</select>`) : ''}
+      ${sp.length ? `<div class="row">${field('Fill colour', `<input type="color" id="mFill" value="${/^#[0-9a-f]{6}$/i.test(sp[0].fill || '') ? sp[0].fill : '#ffffff'}" ${ro}>`)}${field('Border colour', `<input type="color" id="mBc" value="${sp[0].bc || '#4A5163'}" ${ro}>`)}${field('Text colour', `<input type="color" id="mTc" value="${sp[0].tc || '#1F2430'}" ${ro}>`)}</div>
+      ${P.colorMode === 'category' ? '<div class="hint" style="margin:-4px 0 8px">Fill colour shows when <b>Colours</b> is set to <i>Original</i>.</div>' : ''}
+      <label class="chk"><input type="checkbox" id="mTf" ${sp.every(x => x.tf) ? 'checked' : ''} ${ro}> Transparent fill (outline only)</label>
+      <div class="row"><button class="btn sm" id="mBcReset" ${ro}>Default border</button><button class="btn sm" id="mTcReset" ${ro}>Auto text colour</button></div>` : ''}
+      ${sp.length > 1 ? `<div class="row" style="margin-top:8px"><button class="btn pri" id="mMerge" ${ro}>Merge ${sp.length} boxes into one</button></div><div class="hint" style="margin:4px 0 8px">Becomes one box covering all of them. Undo with Ctrl+Z.</div>` : ''}
       <div class="row"><button class="btn" id="mAlignL" ${ro}>Align left</button><button class="btn" id="mAlignT" ${ro}>Align top</button></div>
       <div class="row" style="margin-top:6px"><button class="btn" id="mDup" ${ro}>Duplicate</button><button class="btn danger" id="mDel" ${ro}>Delete</button></div></div>`;
   } else {
@@ -508,6 +513,28 @@ function wireProps(items) {
   } else if (items.length > 1) {
     const sp = items.filter(i => i.kind === 'space').map(i => i.o);
     on('mCat', 'change', e => e.target.value && upd(() => sp.forEach(s => s.cat = e.target.value)));
+    on('mFill', 'change', e => upd(() => sp.forEach(x => x.fill = e.target.value.toUpperCase())));
+    on('mBc', 'change', e => upd(() => sp.forEach(x => x.bc = e.target.value.toUpperCase())));
+    on('mBcReset', 'click', () => upd(() => sp.forEach(x => { delete x.bc; })));
+    on('mTc', 'change', e => upd(() => sp.forEach(x => x.tc = e.target.value.toUpperCase())));
+    on('mTcReset', 'click', () => upd(() => sp.forEach(x => { delete x.tc; })));
+    on('mTf', 'change', e => upd(() => sp.forEach(x => { if (e.target.checked) x.tf = true; else delete x.tf; })));
+    on('mMerge', 'click', () => {
+      if (sp.length < 2) return;
+      if (sp.some(x => x.locked)) return toast('Unlock the boxes before merging them');
+      upd(() => {
+        const lay = L(), ord = lay.spaces.filter(x => sp.includes(x)), keep = ord[0];
+        const x0 = Math.min(...ord.map(x => x.x)), y0 = Math.min(...ord.map(x => x.y));
+        const x1 = Math.max(...ord.map(x => x.x + x.w)), y1 = Math.max(...ord.map(x => x.y + x.h));
+        const uniq = f => [...new Set(ord.map(f).filter(Boolean))];
+        keep.name = uniq(x => x.name).join(' / ').slice(0, 120); keep.note = uniq(x => x.note).join('\n').slice(0, 1000);
+        keep.slp = ord.some(x => x.slp); keep.x = r2(x0); keep.y = r2(y0); keep.w = r2(x1 - x0); keep.h = r2(y1 - y0);
+        const gone = new Set(ord.slice(1).map(x => x.id));
+        lay.spaces = lay.spaces.filter(x => !gone.has(x.id));
+        for (const k of Object.keys(lay.rel)) { const [a, b] = k.split('|'); if (gone.has(a) || gone.has(b)) delete lay.rel[k]; }
+        sel = new Set([keep.id]); toast(`Merged ${ord.length} boxes`);
+      });
+    });
     on('mAlignL', 'click', () => upd(() => { const m = Math.min(...sp.map(s => s.x)); sp.forEach(s => s.x = m); }));
     on('mAlignT', 'click', () => upd(() => { const m = Math.min(...sp.map(s => s.y)); sp.forEach(s => s.y = m); }));
     on('mDup', 'click', dupSel); on('mDel', 'click', delSel);
