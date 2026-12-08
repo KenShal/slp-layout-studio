@@ -66,7 +66,7 @@ function cleanLayout(l) {
   out.spaces = (Array.isArray(l.spaces) ? l.spaces : []).slice(0, 5000).map(s => ({
     id: cId(s.id), name: cStr(s.name, 120), x: cNum(s.x), y: cNum(s.y), w: cNum(s.w, 1, 0.01), h: cNum(s.h, 1, 0.01),
     fill: cColor(s.fill, '#FFFFFF'), cat: cStr(s.cat || 'Other', 60), slp: !!s.slp, locked: !!s.locked, note: cStr(s.note, 1000),
-    ...(s.tf ? { tf: true } : {}), ...(s.tr ? { tr: true } : {}), ...(s.zi ? { zi: Math.round(cNum(s.zi, 0, -1e4, 1e4)) } : {}), ...(s.bc ? { bc: cColor(s.bc, '#4A5163') } : {}), ...(s.tz && s.tz !== 1 ? { tz: cNum(s.tz, 1, 0.3, 4) } : {}), ...(s.ts ? { ts: cNum(s.ts, 0, -0.1, 0.6) } : {}),
+    ...(s.hn ? { hn: true } : {}), ...(s.hd ? { hd: true } : {}), ...(s.tf ? { tf: true } : {}), ...(s.tr ? { tr: true } : {}), ...(s.zi ? { zi: Math.round(cNum(s.zi, 0, -1e4, 1e4)) } : {}), ...(s.bc ? { bc: cColor(s.bc, '#4A5163') } : {}), ...(s.tz && s.tz !== 1 ? { tz: cNum(s.tz, 1, 0.3, 4) } : {}), ...(s.ts ? { ts: cNum(s.ts, 0, -0.1, 0.6) } : {}),
     ...(s.fl ? { fl: Math.round(cNum(s.fl, 0, 0, 9)) } : {}), ...(s.z !== undefined && s.z !== null && s.z !== '' ? { z: cNum(s.z, 3, 0, 200) } : {}) }));
   out.lines = (Array.isArray(l.lines) ? l.lines : []).slice(0, 5000).map(s => ({
     id: cId(s.id), x1: cNum(s.x1), y1: cNum(s.y1), x2: cNum(s.x2), y2: cNum(s.y2), color: cColor(s.color, '#333333'),
@@ -263,11 +263,11 @@ function renderObjects() {
     const sw = Math.min((s.bc ? 2 : 1) / v.k, s.w / 2, s.h / 2), hs = sw / 2; // border sits fully inside the box: its size stays exact
     el('rect', { x: hs, y: hs, width: Math.max(0, s.w - sw), height: Math.max(0, s.h - sw), fill: col, 'fill-opacity': s.tf ? 0 : 0.94, stroke: s.bc || '#4A5163', 'stroke-width': sw }, gg);
     const lines = [], rot = !!s.tr, tw = rot ? s.h : s.w, th = rot ? s.w : s.h, ls = s.ts || 0;
-    if (layer.names && s.name) {
+    if (layer.names && s.name && !s.hn) {
       const guess = Math.min(th * 0.3, 13 / v.k);
       for (const t of wrapWords(s.name, tw * 0.94, guess, ls).slice(0, 3)) lines.push({ text: t, weight: 600 });
     }
-    if (layer.sizes && (s.name || s.w * s.h >= 4)) lines.push({ text: `${fmt(s.w)} × ${fmt(s.h)} m`, weight: 400, scale: 0.82, op: 0.85 });
+    if (layer.sizes && !s.hd && (s.name || s.w * s.h >= 4)) lines.push({ text: `${fmt(s.w)} × ${fmt(s.h)} m`, weight: 400, scale: 0.82, op: 0.85 });
     if (lines.length && tw * v.k > 18 && th * v.k > 9) {
       const t = el('text', { transform: `translate(${s.w / 2},${s.h / 2})${rot ? ' rotate(-90)' : ''}`, 'text-anchor': 'middle', fill: textColor(s.tf ? '#FFFFFF' : col), 'pointer-events': 'none' }, gg);
       if (!fitText(t, lines, tw, th, v.k, 14, { tz: s.tz, ls })) t.remove();
@@ -399,6 +399,7 @@ function renderProps() {
       ${field('Area m² (edit to scale, keeping proportions)', `<input type="number" step="1" id="pA" value="${r2(s.w * s.h)}" ${ro}>`)}
       ${field('Text in box', `<div class="row"><button class="btn sm" id="pTRot" ${ro}>${s.tr ? '✓ ' : ''}Rotate text 90°</button><button class="btn sm" id="pTMinus" title="Smaller text" ${ro}>A−</button><button class="btn sm" id="pTPlus" title="Bigger text" ${ro}>A+</button></div>
         <div class="row" style="margin-top:6px"><button class="btn sm" id="pLsMinus" title="Tighter letters" ${ro}>Spacing −</button><button class="btn sm" id="pLsPlus" title="Wider letters" ${ro}>Spacing +</button><button class="btn sm" id="pTReset" ${ro}>Reset</button></div>
+        <div class="row" style="margin-top:6px"><button class="btn sm" id="pHn" ${ro}>${s.hn ? 'Show name' : 'Hide name'}</button><button class="btn sm" id="pHd" ${ro}>${s.hd ? 'Show dimensions' : 'Hide dimensions'}</button></div>
         <div class="hint" style="margin-top:4px">Size ${Math.round((s.tz || 1) * 100)}% · Letter spacing ${(s.ts || 0) > 0 ? '+' : ''}${r2((s.ts || 0) * 100) / 100}</div>`)}
       ${field('Notes / requirements', `<textarea id="pNote" rows="2" ${ro}>${esc(s.note)}</textarea>`)}
       <label class="chk"><input type="checkbox" id="pSlp" ${s.slp ? 'checked' : ''} ${ro}> Include in relationship chart</label>
@@ -476,7 +477,9 @@ function wireProps(items) {
     on('pTRot', 'click', () => upd(() => { if (s.tr) delete s.tr; else s.tr = true; }));
     on('pTPlus', 'click', () => setTz(1.15)); on('pTMinus', 'click', () => setTz(1 / 1.15));
     on('pLsPlus', 'click', () => setTs(0.03)); on('pLsMinus', 'click', () => setTs(-0.03));
-    on('pTReset', 'click', () => upd(() => { delete s.tr; delete s.tz; delete s.ts; }));
+    on('pTReset', 'click', () => upd(() => { delete s.tr; delete s.tz; delete s.ts; delete s.hn; delete s.hd; }));
+    on('pHn', 'click', () => upd(() => { if (s.hn) delete s.hn; else s.hn = true; }));
+    on('pHd', 'click', () => upd(() => { if (s.hd) delete s.hd; else s.hd = true; }));
     on('pRot', 'click', rotateSel); on('pDup', 'click', dupSel); on('pDel', 'click', delSel);
     on('pTf', 'change', e => upd(() => { if (e.target.checked) s.tf = true; else delete s.tf; }));
     on('pBc', 'change', e => upd(() => s.bc = e.target.value.toUpperCase()));
