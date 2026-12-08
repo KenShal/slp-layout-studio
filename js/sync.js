@@ -6,7 +6,9 @@ export const enabled = !!(SUPABASE_URL && SUPABASE_ANON_KEY && window.supabase);
 let sb = null, hooks = {}, user = null;
 let pid = null, myRole = enabled ? 'none' : 'local', channel = null;
 let revs = new Map(), synced = new Map(), syncedCats = '';
-let online = false, saving = false, pending = null, busy = false, refetchT = null;
+let online = false, saving = false, pending = null, busy = false, refetchT = null, knownName = null, tries = 0;
+// true while we hold edits the server has not seen yet; remote copies must never overwrite them
+const localBusy = () => busy || !!pending || !!(hooks.isDirty && hooks.isDirty());
 
 export const role = () => myRole;               // local | none | viewer | editor | admin | owner
 export const projectId = () => pid;
@@ -59,7 +61,7 @@ export async function createProject(name) {
   const { data, error } = await sb.rpc('create_project', { p_name: name });
   return { id: data, error: msg(error) };
 }
-export async function renameProject(name) { const { error } = await sb.from('projects').update({ name }).eq('id', pid); return { error: msg(error) }; }
+export async function renameProject(name) { const { error } = await sb.from('projects').update({ name }).eq('id', pid); if (!error) knownName = name.trim(); return { error: msg(error) }; }
 export async function deleteProject() {
   const id = pid; closeProject();
   const { data, error } = await sb.from('projects').delete().eq('id', id).select('id');
@@ -88,9 +90,18 @@ export function closeProject() {
 function onRemoteEvent(ev) {
   const row = ev.new || ev.old || {};
   if (ev.table === 'layouts' && ev.eventType !== 'DELETE' && revs.get(row.id) === row.rev) return; // our own write echoing back
-  clearTimeout(refetchT); refetchT = setTimeout(async () => { const r = await fetchAll(pid); if (!r.error && r.project) hooks.onRemote(r.project); }, 400);
+  scheduleRefresh(400);
 }
-async function fetchAll(id) {
+function scheduleRefresh(ms) { clearTimeout(refetchT); refetchT = setTimeout(refresh, ms); }
+async function refresh() {
+  const id = pid; if (!id) return;
+  if (localBusy()) { if (++tries < 25) scheduleRefresh(700); return; } // wait until our own edits are saved
+  tries = 0;
+  const r = await fetchAll(id, true);
+  if (r.deferred) return scheduleRefresh(700);
+  if (!r.error && r.project) hooks.onRemote(r.project);
+}
+async function fetchAll(id, quiet) {
   if (!id) return { error: 'No project' };
   const [pr, lr, cr] = await Promise.all([
     sb.from('projects').select('id,name').eq('id', id).maybeSingle(),
@@ -99,6 +110,13 @@ async function fetchAll(id) {
   ]);
   if (pr.error || lr.error || cr.error || !pr.data) { online = false; note(); return { error: msg(pr.error || lr.error || cr.error) || 'Project not found' }; }
   if (id !== pid) return { error: 'stale' };
+  const cats = cr.data.length ? JSON.stringify(cr.data.map(c => ({ name: c.name, color: c.color }))) : '';
+  if (quiet) {
+    if (localBusy()) return { deferred: true }; // user edited while we were downloading: drop this copy
+    const same = lr.data.length === revs.size && lr.data.every(r => revs.get(r.id) === r.rev) && cats === syncedCats && pr.data.name === knownName;
+    if (same) return { unchanged: true };       // only an echo of our own save: nothing to apply
+  }
+  knownName = pr.data.name;
   revs = new Map(lr.data.map(r => [r.id, r.rev]));
   synced = new Map(lr.data.map(r => [r.id, JSON.stringify({ name: r.name, position: r.position, data: r.data })]));
   const project = {
@@ -151,7 +169,7 @@ async function pushNow(P, id) {
   }
   saving = false; note();
   if (failed && hooks.onError) hooks.onError(failed);
-  if (conflict && id === pid) { const r = await fetchAll(id); if (!r.error && r.project) hooks.onRemote(r.project); } // someone else changed it first: take theirs
+  if (conflict && id === pid && !pending) { const r = await fetchAll(id); if (!r.error && r.project) hooks.onRemote(r.project); } // someone else changed it first: take theirs
 }
 
 // ---------- members ----------

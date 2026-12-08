@@ -1,6 +1,6 @@
 // SLP Studio — plan factory layouts with Systematic Layout Planning. Projects, roles and live saving via Supabase.
 import { importXlsx } from './xlsx-import.js?v=11';
-import * as Sync from './sync.js?v=11';
+import * as Sync from './sync.js?v=12';
 import { createGuide, cleanStudy } from './guide.js?v=11';
 import { mountStory } from './story.js?v=11';
 import { createView3D } from './view3d.js?v=11';
@@ -120,9 +120,11 @@ const prefKey = () => 'slp-pref-' + (isCloud() ? WS.id : isShared() ? 'shared' :
 const lsGet = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
 
+let saveQueued = false; // edits made but not yet handed to the saver
 function persist() {
-  clearTimeout(saveT);
+  clearTimeout(saveT); saveQueued = true;
   saveT = setTimeout(() => {
+    saveQueued = false;
     if (!WS || isShared()) return; // shared links are read-only and never saved
     lsSet(prefKey(), { colorMode: P.colorMode, active: P.active });
     if (WS.kind === 'local') lsSet(STORE, P); else Sync.push(P);
@@ -1183,6 +1185,7 @@ async function boot() {
   await Sync.init({
     onAuth: () => showHome(),
     onRemote: applyRemote,
+    isDirty: () => saveQueued,
     onStatus: () => { if (P) { renderAuth(); renderHeaderState(); } },
     onError: e => toast('Could not save: ' + e, 5000),
   });
