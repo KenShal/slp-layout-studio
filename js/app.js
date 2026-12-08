@@ -66,7 +66,7 @@ function cleanLayout(l) {
   out.spaces = (Array.isArray(l.spaces) ? l.spaces : []).slice(0, 5000).map(s => ({
     id: cId(s.id), name: cStr(s.name, 120), x: cNum(s.x), y: cNum(s.y), w: cNum(s.w, 1, 0.01), h: cNum(s.h, 1, 0.01),
     fill: cColor(s.fill, '#FFFFFF'), cat: cStr(s.cat || 'Other', 60), slp: !!s.slp, locked: !!s.locked, note: cStr(s.note, 1000),
-    ...(s.tr ? { tr: true } : {}), ...(s.tz && s.tz !== 1 ? { tz: cNum(s.tz, 1, 0.3, 4) } : {}), ...(s.ts ? { ts: cNum(s.ts, 0, -0.1, 0.6) } : {}),
+    ...(s.tr ? { tr: true } : {}), ...(s.zi ? { zi: Math.round(cNum(s.zi, 0, -1e4, 1e4)) } : {}), ...(s.bc ? { bc: cColor(s.bc, '#4A5163') } : {}), ...(s.tz && s.tz !== 1 ? { tz: cNum(s.tz, 1, 0.3, 4) } : {}), ...(s.ts ? { ts: cNum(s.ts, 0, -0.1, 0.6) } : {}),
     ...(s.fl ? { fl: Math.round(cNum(s.fl, 0, 0, 9)) } : {}), ...(s.z !== undefined && s.z !== null && s.z !== '' ? { z: cNum(s.z, 3, 0, 200) } : {}) }));
   out.lines = (Array.isArray(l.lines) ? l.lines : []).slice(0, 5000).map(s => ({
     id: cId(s.id), x1: cNum(s.x1), y1: cNum(s.y1), x2: cNum(s.x2), y2: cNum(s.y2), color: cColor(s.color, '#333333'),
@@ -257,10 +257,10 @@ function renderObjects() {
   const l = L(), v = V();
   // spaces (largest first so small ones sit on top)
   const g = $('#gSpaces'); g.innerHTML = '';
-  for (const s of [...l.spaces].sort((a, b) => b.w * b.h - a.w * a.h)) {
+  for (const s of [...l.spaces].sort((a, b) => (a.zi || 0) - (b.zi || 0) || b.w * b.h - a.w * a.h)) {
     const col = spaceColor(s), other = curFloor !== 'all' && (s.fl || 0) !== +curFloor;
     const gg = el('g', { 'data-id': other ? null : s.id, transform: `translate(${s.x},${s.y})`, class: other ? 'ghost' : 'obj' + (s.locked ? ' locked' : '') }, g);
-    el('rect', { width: s.w, height: s.h, fill: col, 'fill-opacity': 0.94, stroke: '#4A5163', 'stroke-width': 1 / v.k }, gg);
+    el('rect', { width: s.w, height: s.h, fill: col, 'fill-opacity': 0.94, stroke: s.bc || '#4A5163', 'stroke-width': (s.bc ? 2 : 1) / v.k }, gg);
     const lines = [], rot = !!s.tr, tw = rot ? s.h : s.w, th = rot ? s.w : s.h, ls = s.ts || 0;
     if (layer.names && s.name) {
       const guess = Math.min(th * 0.3, 13 / v.k);
@@ -389,6 +389,7 @@ function renderProps() {
       ${field('Name', `<input type="text" id="pName" value="${esc(s.name)}" placeholder="Name this box" ${ro}>`)}
       <div class="row">${field('Category', `<select id="pCat" ${ro}>${catOptions(s.cat)}</select>`)}
       ${field('Own colour', `<input type="color" id="pFill" value="${/^#[0-9a-f]{6}$/i.test(s.fill || '') ? s.fill : '#ffffff'}" ${ro}>`)}</div>
+      <div class="row">${field('Border colour', `<input type="color" id="pBc" value="${s.bc || '#4A5163'}" ${ro}>`)}<div style="display:flex;align-items:flex-end"><button class="btn sm" id="pBcReset" ${ro || (s.bc ? '' : 'disabled')}>Default border</button></div></div>
       ${P.colorMode === 'category' && s.name ? '<div class="hint" style="margin:-4px 0 8px">Shown in its category colour. Switch <b>Colours</b> to <i>Original</i> to see its own colour.</div>' : ''}
       <div class="row">${field('X from left (m)', `<input type="number" step="0.5" id="pX" value="${r2(s.x)}" ${ro}>`)}${field('Y from top (m)', `<input type="number" step="0.5" id="pY" value="${r2(s.y)}" ${ro}>`)}</div>
       <div class="row">${field('Width (m)', `<input type="number" step="0.5" min="0.1" id="pW" value="${r2(s.w)}" ${ro}>`)}${field('Depth (m)', `<input type="number" step="0.5" min="0.1" id="pH" value="${r2(s.h)}" ${ro}>`)}</div>
@@ -475,8 +476,12 @@ function wireProps(items) {
     on('pLsPlus', 'click', () => setTs(0.03)); on('pLsMinus', 'click', () => setTs(-0.03));
     on('pTReset', 'click', () => upd(() => { delete s.tr; delete s.tz; delete s.ts; }));
     on('pRot', 'click', rotateSel); on('pDup', 'click', dupSel); on('pDel', 'click', delSel);
-    on('pFront', 'click', () => upd(() => { const a = L().spaces; a.splice(a.indexOf(s), 1); a.push(s); }));
-    on('pBack', 'click', () => upd(() => { const a = L().spaces; a.splice(a.indexOf(s), 1); a.unshift(s); }));
+    on('pBc', 'change', e => upd(() => s.bc = e.target.value.toUpperCase()));
+    on('pBcReset', 'click', () => upd(() => { delete s.bc; }));
+    // stacking: boxes draw in order of zi (then largest first), so front = above every other box, back = below
+    const others = () => L().spaces.filter(x => x !== s).map(x => x.zi || 0);
+    on('pFront', 'click', () => upd(() => { const z = Math.max(0, ...others()) + 1; s.zi = z; }));
+    on('pBack', 'click', () => upd(() => { const z = Math.min(0, ...others()) - 1; s.zi = z; }));
   } else if (items.length === 1 && items[0].kind === 'line') {
     on('lCol', 'change', e => upd(() => o.color = e.target.value.toUpperCase()));
     on('lW', 'change', e => num(e, v => o.width = v, 0.2));
