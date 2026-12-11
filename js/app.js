@@ -251,13 +251,25 @@ function wrapWords(text, w, fsGuess, ls = 0) {
   for (const wd of text.split(/\s+/)) { if ((cur + ' ' + wd).trim().length > max && cur) { out.push(cur); cur = wd; } else cur = (cur + ' ' + wd).trim(); }
   if (cur) out.push(cur); return out;
 }
+// Joined boxes behave like one shape: these properties are kept identical across the group.
+const SHARED = ['name', 'cat', 'fill', 'bc', 'tc', 'tf', 'tz', 'ts', 'tr', 'hn', 'hd', 'zi'];
+const copyShared = (from, to) => { for (const k of SHARED) { if (from[k] === undefined) delete to[k]; else to[k] = from[k]; } };
+function syncJoined() { // after an edit, push the edited box's shared look to the rest of its group
+  const done = new Set();
+  for (const { kind, o } of selected()) {
+    if (kind !== 'space' || !o.g || done.has(o.g)) continue; done.add(o.g);
+    for (const m of L().spaces) if (m !== o && m.g === o.g) copyShared(o, m);
+  }
+}
+const groupMain = list => list.reduce((a, b) => b.w * b.h > a.w * a.h ? b : a); // the largest box carries the label
 // Edges of box s that are not shared with the boxes it is joined to (local coordinates, inset by hs).
 function outerEdges(s, mates, hs) {
   const E = 0.01, out = [];
   const free = (len, cov) => { // [0,len] minus the covered intervals
     cov = cov.filter(c => c[1] - c[0] > E).sort((a, b) => a[0] - b[0]); const r = []; let at = 0;
     for (const [a, b] of cov) { if (a > at + E) r.push([at, a]); at = Math.max(at, b); }
-    if (at < len - E) r.push([at, len]); return r;
+    if (at < len - E) r.push([at, len]);
+    return r.map(([a, b]) => [a > E ? a - hs * 2 : a, b < len - E ? b + hs * 2 : b]); // close the corner where the edge was cut
   };
   const side = (len, pick) => free(len, mates.map(pick).filter(Boolean));
   const m = mates.map(o => ({ x: o.x - s.x, y: o.y - s.y, r: o.x - s.x + o.w, b: o.y - s.y + o.h }));
@@ -283,12 +295,13 @@ function renderObjects() {
       el('rect', { width: s.w, height: s.h, fill: col, 'fill-opacity': s.tf ? 0 : 0.94 }, gg);
       for (const [x1, y1, x2, y2] of outerEdges(s, mates, hs)) el('line', { x1, y1, x2, y2, stroke: s.bc || '#4A5163', 'stroke-width': sw, 'pointer-events': 'none' }, gg);
     }
+    const main = mates.length && groupMain([s, ...mates]) === s, quiet = mates.length && !main; // quiet = another joined box carries the text
     const lines = [], rot = !!s.tr, tw = rot ? s.h : s.w, th = rot ? s.w : s.h, ls = s.ts || 0;
-    if (layer.names && s.name && !s.hn) {
+    if (layer.names && s.name && !s.hn && !quiet) {
       const guess = Math.min(th * 0.3, 13 / v.k);
       for (const t of wrapWords(s.name, tw * 0.94, guess, ls).slice(0, 3)) lines.push({ text: t, weight: 600 });
     }
-    if (layer.sizes && !s.hd && (s.name || s.w * s.h >= 4)) lines.push({ text: `${fmt(s.w)} × ${fmt(s.h)} m`, weight: 400, scale: 0.82, op: 0.85 });
+    if (layer.sizes && !s.hd && !quiet && (s.name || s.w * s.h >= 4)) lines.push({ text: main ? `${fmt([s, ...mates].reduce((a, o) => a + o.w * o.h, 0))} m² total` : `${fmt(s.w)} × ${fmt(s.h)} m`, weight: 400, scale: 0.82, op: 0.85 });
     if (lines.length && tw * v.k > 18 && th * v.k > 9) {
       const t = el('text', { transform: `translate(${s.w / 2},${s.h / 2})${rot ? ' rotate(-90)' : ''}`, 'text-anchor': 'middle', fill: s.tc || textColor(s.tf ? '#FFFFFF' : col), 'pointer-events': 'none' }, gg);
       if (!fitText(t, lines, tw, th, v.k, 14, { tz: s.tz, ls })) t.remove();
@@ -456,7 +469,7 @@ function renderProps() {
       ${P.colorMode === 'category' ? '<div class="hint" style="margin:-4px 0 8px">Fill colour shows when <b>Colours</b> is set to <i>Original</i>.</div>' : ''}
       <label class="chk"><input type="checkbox" id="mTf" ${sp.every(x => x.tf) ? 'checked' : ''} ${ro}> Transparent fill (outline only)</label>
       <div class="row"><button class="btn sm" id="mBcReset" ${ro}>Default border</button><button class="btn sm" id="mTcReset" ${ro}>Auto text colour</button></div>` : ''}
-      ${sp.length > 1 ? `<div class="row" style="margin-top:8px"><button class="btn pri" id="mJoin" ${ro}>Join ${sp.length} boxes (keep sizes)</button>${sp.some(x => x.g) ? `<button class="btn" id="mUnjoin" ${ro}>Separate</button>` : ''}</div><div class="hint" style="margin:4px 0 8px">Joined boxes keep their own sizes, lose the line between them and move together. Drag one to move all.</div>
+      ${sp.length > 1 ? `<div class="row" style="margin-top:8px"><button class="btn pri" id="mJoin" ${ro}>Join ${sp.length} boxes (keep sizes)</button>${sp.some(x => x.g) ? `<button class="btn" id="mUnjoin" ${ro}>Separate</button>` : ''}</div><div class="hint" style="margin:4px 0 8px">Joined boxes keep their own sizes but act as one shape: one name, colour and border for all, no line between them, and they move together.</div>
       <div class="row"><button class="btn sm" id="mMerge" ${ro}>Merge into one rectangle instead</button></div>` : ''}
       <div class="row"><button class="btn" id="mAlignL" ${ro}>Align left</button><button class="btn" id="mAlignT" ${ro}>Align top</button></div>
       <div class="row" style="margin-top:6px"><button class="btn" id="mDup" ${ro}>Duplicate</button><button class="btn danger" id="mDel" ${ro}>Delete</button></div></div>`;
@@ -485,7 +498,7 @@ function renderProps() {
 }
 function wireProps(items) {
   const on = (id, ev, fn) => { const e = document.getElementById(id); if (e) e.addEventListener(ev, fn); };
-  const upd = (fn, full = true) => { snapshot(); fn(); persist(); full ? renderAll() : (renderObjects(), renderList()); };
+  const upd = (fn, full = true) => { snapshot(); fn(); syncJoined(); persist(); full ? renderAll() : (renderObjects(), renderList()); };
   const num = (e, fn, min) => { const v = parseFloat(e.target.value); if (!isNaN(v) && (min === undefined || v >= min)) upd(() => fn(v)); };
   const o = items[0]?.o;
   if (items.length === 1 && items[0].kind === 'space') {
@@ -516,7 +529,7 @@ function wireProps(items) {
     on('pRot', 'click', rotateSel); on('pDup', 'click', dupSel); on('pDel', 'click', delSel);
     on('pTf', 'change', e => upd(() => { if (e.target.checked) s.tf = true; else delete s.tf; }));
     on('pBc', 'change', e => upd(() => s.bc = e.target.value.toUpperCase()));
-    on('pUnjoin', 'click', () => upd(() => { delete s.g; }));
+    on('pUnjoin', 'click', () => upd(() => { delete s.g; if (s.name) s.slp = true; }));
     on('pBcReset', 'click', () => upd(() => { delete s.bc; }));
     // stacking: boxes draw in order of zi (then largest first), so front = above every other box, back = below
     const others = () => L().spaces.filter(x => x !== s).map(x => x.zi || 0);
@@ -545,8 +558,13 @@ function wireProps(items) {
     on('mTc', 'change', e => upd(() => sp.forEach(x => x.tc = e.target.value.toUpperCase())));
     on('mTcReset', 'click', () => upd(() => sp.forEach(x => { delete x.tc; })));
     on('mTf', 'change', e => upd(() => sp.forEach(x => { if (e.target.checked) x.tf = true; else delete x.tf; })));
-    on('mJoin', 'click', () => { if (sp.length < 2) return; upd(() => { const g = uid(); sp.forEach(x => x.g = g); }); toast(`Joined ${sp.length} boxes`); });
-    on('mUnjoin', 'click', () => upd(() => sp.forEach(x => { delete x.g; })));
+    on('mJoin', 'click', () => { if (sp.length < 2) return; upd(() => {
+      const g = uid(), ord = L().spaces.filter(x => sp.includes(x)), main = groupMain(ord);
+      if (!main.name) { const n = ord.find(x => x.name); if (n) main.name = n.name; }
+      for (const x of ord) { x.g = g; if (x !== main) { copyShared(main, x); x.slp = false; } }
+      if (main.name) main.slp = true;
+    }); toast(`Joined ${sp.length} boxes`); });
+    on('mUnjoin', 'click', () => upd(() => sp.forEach(x => { delete x.g; if (x.name) x.slp = true; })));
     on('mMerge', 'click', () => {
       if (sp.length < 2) return;
       if (sp.some(x => x.locked)) return toast('Unlock the boxes before merging them');
