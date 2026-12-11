@@ -66,7 +66,7 @@ function cleanLayout(l) {
   out.spaces = (Array.isArray(l.spaces) ? l.spaces : []).slice(0, 5000).map(s => ({
     id: cId(s.id), name: cStr(s.name, 120), x: cNum(s.x), y: cNum(s.y), w: cNum(s.w, 1, 0.01), h: cNum(s.h, 1, 0.01),
     fill: cColor(s.fill, '#FFFFFF'), cat: cStr(s.cat || 'Other', 60), slp: !!s.slp, locked: !!s.locked, note: cStr(s.note, 1000),
-    ...(s.tc ? { tc: cColor(s.tc, '#000000') } : {}), ...(s.hn ? { hn: true } : {}), ...(s.hd ? { hd: true } : {}), ...(s.tf ? { tf: true } : {}), ...(s.tr ? { tr: true } : {}), ...(s.zi ? { zi: Math.round(cNum(s.zi, 0, -1e4, 1e4)) } : {}), ...(s.bc ? { bc: cColor(s.bc, '#4A5163') } : {}), ...(s.tz && s.tz !== 1 ? { tz: cNum(s.tz, 1, 0.3, 4) } : {}), ...(s.ts ? { ts: cNum(s.ts, 0, -0.1, 0.6) } : {}),
+    ...(s.g ? { g: cId(s.g) } : {}), ...(s.tc ? { tc: cColor(s.tc, '#000000') } : {}), ...(s.hn ? { hn: true } : {}), ...(s.hd ? { hd: true } : {}), ...(s.tf ? { tf: true } : {}), ...(s.tr ? { tr: true } : {}), ...(s.zi ? { zi: Math.round(cNum(s.zi, 0, -1e4, 1e4)) } : {}), ...(s.bc ? { bc: cColor(s.bc, '#4A5163') } : {}), ...(s.tz && s.tz !== 1 ? { tz: cNum(s.tz, 1, 0.3, 4) } : {}), ...(s.ts ? { ts: cNum(s.ts, 0, -0.1, 0.6) } : {}),
     ...(s.fl ? { fl: Math.round(cNum(s.fl, 0, 0, 9)) } : {}), ...(s.z !== undefined && s.z !== null && s.z !== '' ? { z: cNum(s.z, 3, 0, 200) } : {}) }));
   out.lines = (Array.isArray(l.lines) ? l.lines : []).slice(0, 5000).map(s => ({
     id: cId(s.id), x1: cNum(s.x1), y1: cNum(s.y1), x2: cNum(s.x2), y2: cNum(s.y2), color: cColor(s.color, '#333333'),
@@ -251,6 +251,24 @@ function wrapWords(text, w, fsGuess, ls = 0) {
   for (const wd of text.split(/\s+/)) { if ((cur + ' ' + wd).trim().length > max && cur) { out.push(cur); cur = wd; } else cur = (cur + ' ' + wd).trim(); }
   if (cur) out.push(cur); return out;
 }
+// Edges of box s that are not shared with the boxes it is joined to (local coordinates, inset by hs).
+function outerEdges(s, mates, hs) {
+  const E = 0.01, out = [];
+  const free = (len, cov) => { // [0,len] minus the covered intervals
+    cov = cov.filter(c => c[1] - c[0] > E).sort((a, b) => a[0] - b[0]); const r = []; let at = 0;
+    for (const [a, b] of cov) { if (a > at + E) r.push([at, a]); at = Math.max(at, b); }
+    if (at < len - E) r.push([at, len]); return r;
+  };
+  const side = (len, pick) => free(len, mates.map(pick).filter(Boolean));
+  const m = mates.map(o => ({ x: o.x - s.x, y: o.y - s.y, r: o.x - s.x + o.w, b: o.y - s.y + o.h }));
+  const hx = (a, b) => [Math.max(a, 0), Math.min(b, s.w)], vy = (a, b) => [Math.max(a, 0), Math.min(b, s.h)];
+  mates.forEach((_, i) => { m[i].hx = hx(m[i].x, m[i].r); m[i].vy = vy(m[i].y, m[i].b); });
+  for (const [a, b] of side(s.w, (o, i) => (m[i].y < -E && m[i].b > -E) ? m[i].hx : null)) out.push([a, hs, b, hs]);               // top
+  for (const [a, b] of side(s.w, (o, i) => (m[i].b > s.h + E && m[i].y < s.h + E) ? m[i].hx : null)) out.push([a, s.h - hs, b, s.h - hs]); // bottom
+  for (const [a, b] of side(s.h, (o, i) => (m[i].x < -E && m[i].r > -E) ? m[i].vy : null)) out.push([hs, a, hs, b]);               // left
+  for (const [a, b] of side(s.h, (o, i) => (m[i].r > s.w + E && m[i].x < s.w + E) ? m[i].vy : null)) out.push([s.w - hs, a, s.w - hs, b]); // right
+  return out;
+}
 function renderObjects() {
   const l = L(), v = V();
   // spaces (largest first so small ones sit on top)
@@ -259,7 +277,12 @@ function renderObjects() {
     const col = spaceColor(s), other = curFloor !== 'all' && (s.fl || 0) !== +curFloor;
     const gg = el('g', { 'data-id': other ? null : s.id, transform: `translate(${s.x},${s.y})`, class: other ? 'ghost' : 'obj' + (s.locked ? ' locked' : '') }, g);
     const sw = Math.min((s.bc ? 2 : 1) / v.k, s.w / 2, s.h / 2), hs = sw / 2; // border sits fully inside the box: its size stays exact
-    el('rect', { x: hs, y: hs, width: Math.max(0, s.w - sw), height: Math.max(0, s.h - sw), fill: col, 'fill-opacity': s.tf ? 0 : 0.94, stroke: s.bc || '#4A5163', 'stroke-width': sw }, gg);
+    const mates = s.g ? l.spaces.filter(o => o !== s && o.g === s.g && (o.fl || 0) === (s.fl || 0)) : [];
+    if (!mates.length) el('rect', { x: hs, y: hs, width: Math.max(0, s.w - sw), height: Math.max(0, s.h - sw), fill: col, 'fill-opacity': s.tf ? 0 : 0.94, stroke: s.bc || '#4A5163', 'stroke-width': sw }, gg);
+    else {
+      el('rect', { width: s.w, height: s.h, fill: col, 'fill-opacity': s.tf ? 0 : 0.94 }, gg);
+      for (const [x1, y1, x2, y2] of outerEdges(s, mates, hs)) el('line', { x1, y1, x2, y2, stroke: s.bc || '#4A5163', 'stroke-width': sw, 'pointer-events': 'none' }, gg);
+    }
     const lines = [], rot = !!s.tr, tw = rot ? s.h : s.w, th = rot ? s.w : s.h, ls = s.ts || 0;
     if (layer.names && s.name && !s.hn) {
       const guess = Math.min(th * 0.3, 13 / v.k);
@@ -406,7 +429,8 @@ function renderProps() {
       <label class="chk"><input type="checkbox" id="pSlp" ${s.slp ? 'checked' : ''} ${ro}> Include in relationship chart</label>
       <label class="chk"><input type="checkbox" id="pLock" ${s.locked ? 'checked' : ''} ${ro}> Lock (walls, columns, fixed utilities)</label>
       <div class="row"><button class="btn" id="pRot" ${ro}>Rotate 90°</button><button class="btn" id="pDup" ${ro}>Duplicate</button><button class="btn danger" id="pDel" ${ro}>Delete</button></div>
-      <div class="row" style="margin-top:6px"><button class="btn" id="pFront" ${ro}>To front</button><button class="btn" id="pBack" ${ro}>To back</button></div></div>
+      <div class="row" style="margin-top:6px"><button class="btn" id="pFront" ${ro}>To front</button><button class="btn" id="pBack" ${ro}>To back</button></div>
+      ${s.g ? `<div class="row" style="margin-top:6px"><button class="btn" id="pUnjoin" ${ro}>Separate from joined boxes</button></div><div class="hint" style="margin-top:4px">Joined: dragging this box moves the whole group.</div>` : ''}</div>
       <div class="sec"><h3>Relationships (${rels.length})</h3>${rels.length ? rels.map(p => { const o = p.A === s ? p.B : p.A; return `<div class="cat"><span class="pill r-${p.r}">${p.r}</span><span class="nm">${esc(o.name)}</span><span class="muted">${Math.round(Math.abs(center(o).x - center(s).x) + Math.abs(center(o).y - center(s).y))} m</span></div>`; }).join('') : '<div class="hint">None yet. Open the Relationship chart to rate pairs.</div>'}</div>`;
   } else if (items.length === 1 && items[0].kind === 'line') {
     const o = items[0].o;
@@ -432,7 +456,8 @@ function renderProps() {
       ${P.colorMode === 'category' ? '<div class="hint" style="margin:-4px 0 8px">Fill colour shows when <b>Colours</b> is set to <i>Original</i>.</div>' : ''}
       <label class="chk"><input type="checkbox" id="mTf" ${sp.every(x => x.tf) ? 'checked' : ''} ${ro}> Transparent fill (outline only)</label>
       <div class="row"><button class="btn sm" id="mBcReset" ${ro}>Default border</button><button class="btn sm" id="mTcReset" ${ro}>Auto text colour</button></div>` : ''}
-      ${sp.length > 1 ? `<div class="row" style="margin-top:8px"><button class="btn pri" id="mMerge" ${ro}>Merge ${sp.length} boxes into one</button></div><div class="hint" style="margin:4px 0 8px">Becomes one box covering all of them. Undo with Ctrl+Z.</div>` : ''}
+      ${sp.length > 1 ? `<div class="row" style="margin-top:8px"><button class="btn pri" id="mJoin" ${ro}>Join ${sp.length} boxes (keep sizes)</button>${sp.some(x => x.g) ? `<button class="btn" id="mUnjoin" ${ro}>Separate</button>` : ''}</div><div class="hint" style="margin:4px 0 8px">Joined boxes keep their own sizes, lose the line between them and move together. Drag one to move all.</div>
+      <div class="row"><button class="btn sm" id="mMerge" ${ro}>Merge into one rectangle instead</button></div>` : ''}
       <div class="row"><button class="btn" id="mAlignL" ${ro}>Align left</button><button class="btn" id="mAlignT" ${ro}>Align top</button></div>
       <div class="row" style="margin-top:6px"><button class="btn" id="mDup" ${ro}>Duplicate</button><button class="btn danger" id="mDel" ${ro}>Delete</button></div></div>`;
   } else {
@@ -491,6 +516,7 @@ function wireProps(items) {
     on('pRot', 'click', rotateSel); on('pDup', 'click', dupSel); on('pDel', 'click', delSel);
     on('pTf', 'change', e => upd(() => { if (e.target.checked) s.tf = true; else delete s.tf; }));
     on('pBc', 'change', e => upd(() => s.bc = e.target.value.toUpperCase()));
+    on('pUnjoin', 'click', () => upd(() => { delete s.g; }));
     on('pBcReset', 'click', () => upd(() => { delete s.bc; }));
     // stacking: boxes draw in order of zi (then largest first), so front = above every other box, back = below
     const others = () => L().spaces.filter(x => x !== s).map(x => x.zi || 0);
@@ -519,6 +545,8 @@ function wireProps(items) {
     on('mTc', 'change', e => upd(() => sp.forEach(x => x.tc = e.target.value.toUpperCase())));
     on('mTcReset', 'click', () => upd(() => sp.forEach(x => { delete x.tc; })));
     on('mTf', 'change', e => upd(() => sp.forEach(x => { if (e.target.checked) x.tf = true; else delete x.tf; })));
+    on('mJoin', 'click', () => { if (sp.length < 2) return; upd(() => { const g = uid(); sp.forEach(x => x.g = g); }); toast(`Joined ${sp.length} boxes`); });
+    on('mUnjoin', 'click', () => upd(() => sp.forEach(x => { delete x.g; })));
     on('mMerge', 'click', () => {
       if (sp.length < 2) return;
       if (sp.some(x => x.locked)) return toast('Unlock the boxes before merging them');
@@ -563,12 +591,14 @@ function renderAll() { renderTabs(); renderCatFilter(); if (!view[L().id]) fit()
 // ---------- edit operations ----------
 function rotateSel() { if (!canEdit()) return; snapshot(); for (const { kind, o } of selected()) if (kind === 'space' && !o.locked) { const c = center(o); [o.w, o.h] = [o.h, o.w]; o.x = r2(c.x - o.w / 2); o.y = r2(c.y - o.h / 2); } persist(); renderAll(); }
 function dupSel() {
-  if (!canEdit() || !sel.size) return; snapshot(); const l = L(), ids = [];
+  if (!canEdit() || !sel.size) return; snapshot(); const l = L(), ids = [], gmap = new Map();
   for (const { kind, o } of selected()) {
     const c = { ...o, id: uid() }; ids.push(c.id);
+    if (kind === 'space' && o.g) { if (!gmap.has(o.g)) gmap.set(o.g, uid()); c.g = gmap.get(o.g); }
     if (kind === 'line') { c.x1 += 2; c.x2 += 2; c.y1 += 2; c.y2 += 2; l.lines.push(c); }
     else { c.x += 2; c.y += 2; if (kind === 'space') { c.name = o.name ? o.name + ' (copy)' : ''; c.locked = false; l.spaces.push(c); } else l.labels.push(c); }
   }
+  for (const [, g] of gmap) { const m = l.spaces.filter(x => x.g === g); if (m.length < 2) m.forEach(x => { delete x.g; }); }
   sel = new Set(ids); persist(); renderAll();
 }
 function delSel() {
@@ -669,7 +699,9 @@ svg.addEventListener('pointerdown', e => {
     }
     if (e.shiftKey || e.ctrlKey) sel.has(id) ? sel.delete(id) : sel.add(id);
     else if (!sel.has(id)) sel = new Set([id]);
-    const items = selected().filter(i => !(i.kind === 'space' && i.o.locked)).map(i => ({ ...i, start: { ...i.o } }));
+    const base = selected().filter(i => !(i.kind === 'space' && i.o.locked)), have = new Set(base.map(i => i.o.id));
+    for (const i of [...base]) if (i.kind === 'space' && i.o.g) for (const o of L().spaces) if (o.g === i.o.g && !o.locked && !have.has(o.id)) { have.add(o.id); base.push({ kind: 'space', o }); }
+    const items = base.map(i => ({ ...i, start: { ...i.o } }));
     drag = { type: 'move', items, p0: p, moved: false, id, touch };
     renderObjects(); renderList(); renderProps(); return;
   }
